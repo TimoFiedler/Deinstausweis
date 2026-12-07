@@ -632,6 +632,20 @@ class MainWindow:
 
         SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme)
 
+    def _open_configurator(self) -> None:
+        from .configurator import LayoutConfigurator
+
+        profile = self._current_profile()
+        if not profile:
+            messagebox.showwarning(APP_TITLE, "Bitte zuerst ein Profil auswählen.")
+            return
+        LayoutConfigurator(self.root, profile, self.settings)
+
+    def _open_selftest(self) -> None:
+        from .dialogs import SelfTestDialog
+
+        SelfTestDialog(self.root)
+
     def _refresh_theme(self) -> None:
         """Wendet das konfigurierte Farbschema auf alle Fenster an."""
         ui = resolve_ui(self.settings)
