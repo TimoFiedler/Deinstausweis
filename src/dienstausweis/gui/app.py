@@ -197,8 +197,9 @@ class MainWindow:
         prog_row = tk.Frame(navy, bg=ui["primary"])
         prog_row.ui_key = "primary"
         prog_row.pack(fill="x", padx=24, pady=(0, 22))
-        self.progress = ttk.Progressbar(prog_row, mode="determinate",
-                                        style="Navy.TProgressbar")
+        # Hinweis: Stil 'Navy.TProgressbar' erst nach apply_theme verfügbar
+        # (in _refresh_theme zugewiesen)
+        self.progress = ttk.Progressbar(prog_row, mode="determinate")
         self.progress.pack(fill="x", pady=(10, 6))
         self.progress_label = tk.Label(prog_row, text=PHASE_READY,
                                        font=(family, 9), anchor="w")
@@ -650,6 +651,10 @@ class MainWindow:
         """Wendet das konfigurierte Farbschema auf alle Fenster an."""
         ui = resolve_ui(self.settings)
         apply_theme(self.root, ui)
+        try:
+            self.progress.configure(style="Navy.TProgressbar")
+        except Exception:
+            pass
         self.status_pill.set(self.status_pill._state)
 
     @staticmethod
