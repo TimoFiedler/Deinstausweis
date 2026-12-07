@@ -60,7 +60,7 @@ class MainWindow:
         self._progress_queue: "queue.Queue[tuple]" = queue.Queue()
 
         root.title(f"{APP_TITLE} {__version__}")
-        root.geometry("1020x880")
+        root.geometry("1020x900")
         root.minsize(960, 760)
 
         self._build_ui()
@@ -81,8 +81,7 @@ class MainWindow:
 
         ui = theme_mod.CURRENT_UI
         family = ui.get("font_family", "Segoe UI")
-        page = {"fill": "x", "padx": 22, "pady": (10, 0)}
-        card_pack = {"fill": "x", "padx": 22, "pady": 10}
+        card_pack = {"fill": "x", "padx": 22, "pady": 8}
 
         # --- Kopfbereich -------------------------------------------------
         header = tk.Frame(self.root, bg=ui["surface"], highlightthickness=0)
@@ -90,7 +89,7 @@ class MainWindow:
         header.pack(fill="x")
         head_inner = tk.Frame(header, bg=ui["surface"])
         head_inner.ui_key = "surface"
-        head_inner.pack(fill="x", padx=22, pady=(20, 18))
+        head_inner.pack(fill="x", padx=22, pady=(16, 14))
 
         titles = tk.Frame(head_inner, bg=ui["surface"])
         titles.ui_key = "surface"
@@ -111,13 +110,25 @@ class MainWindow:
         self.status_pill = StatusPill(head_inner, state="bereit", bg_key="surface")
         self.status_pill.pack(side="right", pady=4)
 
-        # scrollbarer Hauptbereich
+        # scrollbarer Hauptbereich (Karten, Panel, Ergebnisse)
         outer = tk.Frame(self.root, bg=ui["background"])
         outer.ui_key = "background"
         outer.pack(fill="both", expand=True)
-        self._main = tk.Frame(outer, bg=ui["background"])
+        self._main_canvas = tk.Canvas(outer, highlightthickness=0,
+                                      bg=ui["background"])
+        self._main_canvas.ui_key = "background"
+        self._main_scroll = ttk.Scrollbar(outer, orient="vertical",
+                                          command=self._main_canvas.yview)
+        self._main_canvas.configure(yscrollcommand=self._main_scroll.set)
+        self._main_canvas.pack(side="left", fill="both", expand=True)
+        self._main_scroll.pack(side="right", fill="y")
+        self._main = tk.Frame(self._main_canvas, bg=ui["background"])
         self._main.ui_key = "background"
-        self._main.pack(fill="both", expand=True)
+        self._main_window = self._main_canvas.create_window(
+            (0, 0), window=self._main, anchor="nw")
+        self._main.bind("<Configure>", self._on_main_configure, add=True)
+        self._main_canvas.bind("<Configure>", self._on_canvas_resize, add=True)
+        self._main_canvas.bind_all("<MouseWheel>", self._on_mousewheel, add=True)
 
         # --- 01 · Profil & Layout ---------------------------------------
         card1 = Card(self._main)
@@ -143,7 +154,7 @@ class MainWindow:
 
         manage = tk.Frame(card1.body, bg=ui["surface"])
         manage.ui_key = "surface"
-        manage.pack(fill="x", pady=(10, 2))
+        manage.pack(fill="x", pady=(8, 2))
         for label, cmd in (
             ("Neu", self._new_profile),
             ("Duplizieren", self._duplicate_profile),
@@ -176,7 +187,7 @@ class MainWindow:
         navy.pack(fill="x", padx=22, pady=(12, 4))
         navy_inner = tk.Frame(navy, bg=ui["primary"])
         navy_inner.ui_key = "primary"
-        navy_inner.pack(fill="x", padx=24, pady=22)
+        navy_inner.pack(fill="x", padx=24, pady=(18, 2))
 
         nleft = tk.Frame(navy_inner, bg=ui["primary"])
         nleft.ui_key = "primary"
@@ -196,7 +207,7 @@ class MainWindow:
 
         prog_row = tk.Frame(navy, bg=ui["primary"])
         prog_row.ui_key = "primary"
-        prog_row.pack(fill="x", padx=24, pady=(0, 22))
+        prog_row.pack(fill="x", padx=24, pady=(0, 18))
         # Hinweis: Stil 'Navy.TProgressbar' erst nach apply_theme verfügbar
         # (in _refresh_theme zugewiesen)
         self.progress = ttk.Progressbar(prog_row, mode="determinate")
@@ -221,7 +232,7 @@ class MainWindow:
 
         # --- Ergebnisse -------------------------------------------------
         card3 = Card(self._main)
-        card3.pack(fill="both", expand=True, padx=22, pady=(10, 14))
+        card3.pack(fill="both", expand=True, padx=22, pady=(8, 12))
         self._card_title(card3.body, "Ergebnisse")
 
         notebook = ttk.Notebook(card3.body)
@@ -333,6 +344,19 @@ class MainWindow:
         else:
             self.out_var = var
         return entry
+
+    # --- Scrollverhalten des Hauptbereichs -----------------------------
+    def _on_main_configure(self, _event=None) -> None:
+        self._main_canvas.configure(scrollregion=self._main_canvas.bbox("all"))
+
+    def _on_canvas_resize(self, event) -> None:
+        self._main_canvas.itemconfigure(self._main_window, width=event.width)
+
+    def _on_mousewheel(self, event) -> None:
+        try:
+            self._main_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Profile / Layouts
