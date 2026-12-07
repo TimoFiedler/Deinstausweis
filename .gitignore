@@ -8,8 +8,9 @@ venv/
 .mypy_cache/
 
 # Build-Artefakte (die EXE wird als Release-Asset veröffentlicht, NICHT eingecheckt)
-build/dist/
 dist/
+dist-*/
+build/pyinstaller-work*/
 build/*.toc
 build/*.pkg
 build/*.pyz
