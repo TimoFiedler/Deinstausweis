@@ -1,0 +1,330 @@
+"""Rendering: Layout + Person + Foto -> Kartenbild (PIL) in Druckauflösung.
+
+Alle Layout-Angaben sind in mm; umgerechnet wird über die Ziel-DPI.
+Schriftarten werden aus den gebündelten Ressourcen bzw. dem System gelöst.
+"""
+
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from . import paths
+from .models import CardLayout, LayoutElement, Person
+
+_FONT_EXTS = (".ttf", ".otf", ".ttc")
+
+# Kandidaten-Dateinamen für Schriftfamilien (Windows nutzt z. B. "arialbd.ttf")
+_BOLD_SUFFIXES = ("-Bold", "Bold", "Bd", "bd", "-Semibold")
+_ITALIC_SUFFIXES = ("-Italic", "Italic", "It", "it", "Oblique")
+_BOLD_ITALIC_SUFFIXES = ("-BoldItalic", "BoldItalic", "BI", "bi")
+
+
+# ---------------------------------------------------------------------------
+# Schriftverwaltung
+# ---------------------------------------------------------------------------
+
+@lru_cache(maxsize=1)
+def _font_index() -> dict[str, Path]:
+    """Index aller verfügbaren Schriftdateien (normalisierter Stamm -> Pfad)."""
+    index: dict[str, Path] = {}
+    dirs = [paths.fonts_dir()]
+    if _is_windows():
+        import os
+        win = os.environ.get("WINDIR", r"C:\Windows")
+        dirs.append(Path(win) / "Fonts")
+    else:
+        dirs += [Path("/usr/share/fonts"), Path.home() / ".fonts"]
+
+    for base in dirs:
+        if not base.is_dir():
+            continue
+        try:
+            for path in base.rglob("*"):
+                if path.suffix.lower() in _FONT_EXTS:
+                    index.setdefault(_norm_stem(path.stem), path)
+        except OSError:
+            continue
+    return index
+
+
+def _is_windows() -> bool:
+    import sys
+    return sys.platform.startswith("win")
+
+
+def _norm_stem(stem: str) -> str:
+    return "".join(ch for ch in stem.lower() if ch.isalnum())
+
+
+def available_font_families() -> list[str]:
+    """Familien-Namen für Auswahllisten (GUI)."""
+    families: set[str] = set()
+    for known in ("Arial", "Calibri", "Times New Roman", "Verdana", "Tahoma",
+                  "Courier New", "DejaVu Sans", "DejaVu Serif", "Georgia"):
+        if resolve_font_file(known) is not None:
+            families.add(known)
+    return sorted(families)
+
+
+def resolve_font_file(family: str, bold: bool = False, italic: bool = False) -> Path | None:
+    """Sucht eine Schriftdatei zur Familie (Fallback: DejaVuSans)."""
+    index = _font_index()
+    base = _norm_stem(family or "DejaVu Sans")
+
+    suffixes = [""]
+    if bold and italic:
+        suffixes = list(_BOLD_ITALIC_SUFFIXES) + list(_BOLD_SUFFIXES) + list(_ITALIC_SUFFIXES)
+    elif bold:
+        suffixes = list(_BOLD_SUFFIXES)
+    elif italic:
+        suffixes = list(_ITALIC_SUFFIXES)
+
+    for suffix in suffixes:
+        for key in (base + _norm_stem(suffix), base):
+            if key in index:
+                return index[key]
+
+    # Fallbacks
+    fallback = "dejavusansbold" if bold else "dejavusans"
+    return index.get(fallback) or index.get("dejavusans") or next(iter(index.values()), None)
+
+
+@lru_cache(maxsize=256)
+def get_font(family: str, size_pt: float, bold: bool, italic: bool, dpi: int) -> ImageFont.FreeTypeFont:
+    px = max(1, int(round(size_pt / 72.0 * dpi)))
+    path = resolve_font_file(family, bold, italic)
+    if path is not None:
+        try:
+            return ImageFont.truetype(str(path), px)
+        except OSError:
+            pass
+    return ImageFont.load_default(px)  # type: ignore[return-value]
+
+
+# ---------------------------------------------------------------------------
+# Helfer
+# ---------------------------------------------------------------------------
+
+def mm_to_px(mm: float, dpi: int) -> int:
+    return int(round(mm / 25.4 * dpi))
+
+
+def px_to_mm(px: float, dpi: int) -> float:
+    return px * 25.4 / dpi
+
+
+def _hex_to_rgb(color: str, default=(0, 0, 0)) -> tuple[int, int, int]:
+    c = (color or "").strip().lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    try:
+        return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+    except (ValueError, IndexError):
+        return default
+
+
+def wrap_text(text: str, font: ImageFont.ImageFont, max_width: int, wrap: bool) -> list[str]:
+    """Zeilenumbruch nach Worten (max_width in Pixeln)."""
+    if not text:
+        return []
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        if not wrap or font.getlength(paragraph) <= max_width:
+            lines.append(paragraph)
+            continue
+        current = ""
+        for word in paragraph.split(" "):
+            candidate = f"{current} {word}".strip()
+            if font.getlength(candidate) <= max_width or not current:
+                current = candidate
+            else:
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# Element-Rendering
+# ---------------------------------------------------------------------------
+
+def _resolve_text(element: LayoutElement, person: Person | None) -> str:
+    if element.type == "field":
+        if person is None:
+            return ""
+        return person.field_value(element.field)
+    return element.text
+
+
+def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int) -> None:
+    x0 = mm_to_px(element.x_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi)
+    x1 = x0 + mm_to_px(element.w_mm, dpi)
+    y1 = y0 + mm_to_px(element.h_mm, dpi)
+    fill = _hex_to_rgb(element.fill) if element.fill else None
+    outline = _hex_to_rgb(element.border_color) if element.border_color else None
+    width = max(1, mm_to_px(element.border_width_mm, dpi)) if outline else 0
+
+    if element.type == "line":
+        color = _hex_to_rgb(element.fill or element.border_color or "#000000")
+        thickness = max(1, mm_to_px(element.border_width_mm or 0.3, dpi))
+        if abs(y1 - y0) <= thickness and abs(x1 - x0) > abs(y1 - y0):
+            y_mid = (y0 + y1) // 2
+            draw.line([(x0, y_mid), (x1, y_mid)], fill=color, width=thickness)
+        else:
+            draw.line([(x0, y0), (x1, y1)], fill=color, width=thickness)
+        return
+
+    if element.type == "ellipse":
+        draw.ellipse([x0, y0, x1, y1], fill=fill, outline=outline, width=width)
+        return
+
+    # rect (ggf. abgerundet)
+    radius = mm_to_px(element.corner_radius_mm, dpi) if element.corner_radius_mm else 0
+    if radius > 0 and x1 - x0 > 2 * radius and y1 - y0 > 2 * radius:
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=fill, outline=outline, width=width)
+    else:
+        draw.rectangle([x0, y0, x1, y1], fill=fill, outline=outline, width=width)
+
+
+def _draw_text_element(
+    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int
+) -> None:
+    text = _resolve_text(element, person)
+    if not text:
+        return
+    draw = ImageDraw.Draw(canvas)
+
+    pad = mm_to_px(element.padding_mm, dpi)
+    x0 = mm_to_px(element.x_mm, dpi) + pad
+    y0 = mm_to_px(element.y_mm, dpi) + pad
+    box_w = max(1, mm_to_px(element.w_mm, dpi) - 2 * pad)
+    box_h = max(1, mm_to_px(element.h_mm, dpi) - 2 * pad)
+
+    font = get_font(element.font_family, element.font_size_pt, element.bold, element.italic, dpi)
+    lines = wrap_text(text, font, box_w, element.wrap)
+    if not lines:
+        return
+
+    line_h = int(round((font.size if hasattr(font, "size") else 12) * element.line_spacing))
+    total_h = line_h * len(lines)
+
+    # Vertikale Ausrichtung
+    if element.valign == "middle":
+        y = y0 + max(0, (box_h - total_h) // 2)
+    elif element.valign == "bottom":
+        y = y0 + max(0, box_h - total_h)
+    else:
+        y = y0
+
+    color = _hex_to_rgb(element.color)
+    for line in lines:
+        line_w = font.getlength(line)
+        if element.align == "center":
+            x = x0 + max(0, (box_w - line_w) / 2)
+        elif element.align == "right":
+            x = x0 + max(0, box_w - line_w)
+        else:
+            x = x0
+        draw.text((x, y), line, font=font, fill=color)
+        y += line_h
+
+
+def _draw_photo_element(
+    canvas: Image.Image, element: LayoutElement, photo: Image.Image | None, dpi: int
+) -> None:
+    x0 = mm_to_px(element.x_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi)
+    w = max(1, mm_to_px(element.w_mm, dpi))
+    h = max(1, mm_to_px(element.h_mm, dpi))
+
+    if photo is not None:
+        img = photo.resize((w, h), Image.LANCZOS)
+        canvas.paste(img, (x0, y0))
+    else:
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(235, 235, 235))
+
+    if element.border_color:
+        draw = ImageDraw.Draw(canvas)
+        width = max(1, mm_to_px(element.border_width_mm, dpi))
+        color = _hex_to_rgb(element.border_color)
+        radius = mm_to_px(element.corner_radius_mm, dpi) if element.corner_radius_mm else 0
+        if radius > 0:
+            draw.rounded_rectangle([x0, y0, x0 + w, y0 + h], radius=radius, outline=color, width=width)
+        else:
+            draw.rectangle([x0, y0, x0 + w, y0 + h], outline=color, width=width)
+
+
+def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int) -> None:
+    if not element.src:
+        return
+    try:
+        img = Image.open(element.src).convert("RGBA")
+    except Exception:
+        return
+    w = max(1, mm_to_px(element.w_mm, dpi))
+    h = max(1, mm_to_px(element.h_mm, dpi))
+    # Seitenverhältnis erhalten, mittig einpassen (contain)
+    scale = min(w / img.width, h / img.height)
+    new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+    img = img.resize(new_size, Image.LANCZOS)
+    x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
+    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2
+    canvas.paste(img, (x, y), img)
+
+
+# ---------------------------------------------------------------------------
+# Karten-Rendering
+# ---------------------------------------------------------------------------
+
+def render_side(
+    layout: CardLayout,
+    side: str,
+    person: Person | None = None,
+    photo: Image.Image | None = None,
+    dpi: int = 300,
+    scale: float = 1.0,
+) -> Image.Image:
+    """Rendert Vorder- ('front') oder Rückseite ('back') als PIL-Bild."""
+    w_px = max(1, int(round(mm_to_px(layout.card.get("width_mm", 85.6), dpi) * scale)))
+    h_px = max(1, int(round(mm_to_px(layout.card.get("height_mm", 53.98), dpi) * scale)))
+    bg = _hex_to_rgb(layout.card.get("background", "#ffffff"), (255, 255, 255))
+    canvas = Image.new("RGB", (w_px, h_px), bg)
+
+    eff_dpi = int(round(dpi * scale))
+    for element in layout.elements(side):
+        if not element.visible:
+            continue
+        if element.type == "photo":
+            _draw_photo_element(canvas, element, photo, eff_dpi)
+        elif element.type in ("text", "field"):
+            _draw_text_element(canvas, element, person, eff_dpi)
+        elif element.type == "image":
+            _draw_image_element(canvas, element, eff_dpi)
+        else:
+            _draw_shape(ImageDraw.Draw(canvas), element, eff_dpi)
+    return canvas
+
+
+def card_size_mm(layout: CardLayout) -> tuple[float, float]:
+    return (
+        float(layout.card.get("width_mm", 85.6)),
+        float(layout.card.get("height_mm", 53.98)),
+    )
+
+
+def photo_window_of(layout: CardLayout) -> tuple[float, float]:
+    """Berechnet Größe (mm) des ersten sichtbaren Foto-Elements."""
+    for element in layout.elements("front"):
+        if element.type == "photo" and element.visible:
+            return float(element.w_mm), float(element.h_mm)
+    for element in layout.elements("front"):
+        if element.type == "photo":
+            return float(element.w_mm), float(element.h_mm)
+    return 30.0, 40.0

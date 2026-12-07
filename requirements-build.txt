@@ -1,0 +1,2 @@
+# Build-Werkzeuge für die Windows-EXE (PyInstaller --onefile)
+pyinstaller>=6.6

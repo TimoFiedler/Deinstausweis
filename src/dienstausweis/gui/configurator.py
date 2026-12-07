@@ -1,0 +1,648 @@
+"""Layout-Konfigurator: grafische Bearbeitung von Vorder- und Rückseite.
+
+- Live-Vorschau (Vorder-/Rückseite), Elemente per Maus verschiebbar
+  (Drag & Drop) und exakt per Eingabefeld (mm/px) einstellbar.
+- Elementtypen: Text, Feld aus der Mitarbeiter.xlsx, Bild, Foto-Fenster,
+  Rechteck, Ellipse, Linie – hinzufügen, entfernen, duplizieren, sortieren.
+- Pro Element: Position, Größe, Abstände, Ausrichtung, Schriftart/-größe/
+  -farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit.
+- Kartengröße frei wählbar (Vorlage CR80), Foto-Fenster mit Augenhöhe und
+  Kopfabstand für den automatischen Zuschnitt.
+- Änderungen werden automatisch im Profil gespeichert.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+import tkinter as tk
+
+from ..models import CardLayout, DYNAMIC_FIELDS, LayoutElement, Person
+from ..profiles_io import export_layout, import_layout, save_profile
+from ..rendering import available_font_families, render_side
+from .common import ColorButton, LabeledEntry, enable_dnd, mm_to_px_str
+
+CARD_PRESETS = {
+    "CR80 (85,6 x 53,98 mm)": (85.6, 53.98),
+    "A4 (210 x 297 mm)": (210.0, 297.0),
+    "A6 (105 x 148 mm)": (105.0, 148.0),
+    "DIN lang (210 x 105 mm)": (210.0, 105.0),
+}
+
+ALIGN_VALUES = ("left", "center", "right")
+VALIGN_VALUES = ("top", "middle", "bottom")
+ELEMENT_LABELS = {
+    "text": "Text", "field": "Feld (Excel)", "image": "Bild",
+    "photo": "Foto-Fenster", "rect": "Rechteck", "ellipse": "Ellipse",
+    "line": "Linie",
+}
+
+PREVIEW_DPI = 96
+
+
+class LayoutConfigurator(tk.Toplevel):
+    """Fenster zur grafischen Layout-Bearbeitung."""
+
+    def __init__(self, master, profile, settings, on_saved=None):
+        super().__init__(master)
+        self.profile = profile
+        self.settings = settings
+        self.on_saved = on_saved
+        self.layout: CardLayout = profile.active_layout()
+        self.side = "front"
+        self.selected: LayoutElement | None = None
+        self._drag_start = None
+        self._photo_ref = None      # Referenz gegen Garbage-Collection
+        self._sample_photo = None
+
+        self.title(f"Layout-Konfigurator – {profile.name}")
+        self.geometry("1240x760")
+        self.minsize(1100, 680)
+
+        self._build_ui()
+        self._load_sample_photo()
+        self._refresh_element_list()
+        self._redraw()
+        self.protocol("WM_DELETE_WINDOW", self.close)
+
+    # ------------------------------------------------------------------
+    # Aufbau
+    # ------------------------------------------------------------------
+    def _build_ui(self) -> None:
+        top = ttk.Frame(self)
+        top.pack(fill="x", padx=6, pady=4)
+
+        ttk.Label(top, text="Layout:").pack(side="left")
+        self.name_var = tk.StringVar(value=self.layout.name)
+        ttk.Entry(top, textvariable=self.name_var, width=22).pack(side="left", padx=4)
+        ttk.Button(top, text="Neues Layout", command=self._new_layout).pack(side="left", padx=2)
+        ttk.Button(top, text="Duplizieren", command=self._dup_layout).pack(side="left", padx=2)
+        ttk.Button(top, text="Löschen", command=self._del_layout).pack(side="left", padx=2)
+        ttk.Button(top, text="Layout importieren …", command=self._import_layout).pack(side="left", padx=2)
+        ttk.Button(top, text="Layout exportieren …", command=self._export_layout).pack(side="left", padx=2)
+
+        ttk.Label(top, text="   Seite:").pack(side="left")
+        self.side_var = tk.StringVar(value="front")
+        ttk.Radiobutton(top, text="Vorderseite", variable=self.side_var, value="front",
+                        command=self._on_side).pack(side="left")
+        ttk.Radiobutton(top, text="Rückseite", variable=self.side_var, value="back",
+                        command=self._on_side).pack(side="left")
+        ttk.Label(top, text="  Rückseiten-Art:").pack(side="left")
+        self.back_format_var = tk.StringVar(value=self.layout.back_format)
+        cb = ttk.Combobox(top, textvariable=self.back_format_var, width=12,
+                          values=("auto", "flex", "laenderbahn"), state="readonly")
+        cb.pack(side="left")
+        cb.bind("<<ComboboxSelected>>", lambda e: self._apply_back_format())
+
+        ttk.Button(top, text="Speichern", command=self.save).pack(side="right", padx=3)
+        ttk.Button(top, text="Schließen", command=self.close).pack(side="right", padx=3)
+
+        # --- Kartengröße / Foto-Fenster ---------------------------------
+        opts = ttk.Frame(self)
+        opts.pack(fill="x", padx=6, pady=2)
+        ttk.Label(opts, text="Kartengröße:").pack(side="left")
+        self.preset_var = tk.StringVar(value="CR80 (85,6 x 53,98 mm)")
+        preset = ttk.Combobox(opts, textvariable=self.preset_var, width=24,
+                              values=list(CARD_PRESETS), state="readonly")
+        preset.pack(side="left", padx=4)
+        preset.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+
+        self.card_w = LabeledEntry(opts, "Breite:", unit="mm")
+        self.card_w.pack(side="left", padx=2)
+        self.card_h = LabeledEntry(opts, "Höhe:", unit="mm")
+        self.card_h.pack(side="left", padx=2)
+        self.card_w.set(self.layout.card.get("width_mm", 85.6))
+        self.card_h.set(self.layout.card.get("height_mm", 53.98))
+        for entry in (self.card_w, self.card_h):
+            entry.entry.bind("<Return>", lambda e: self._apply_card_size())
+            entry.entry.bind("<FocusOut>", lambda e: self._apply_card_size())
+
+        ttk.Label(opts, text="  Augenhöhe:").pack(side="left")
+        self.eye_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('eye_height_ratio', 0.42)) * 100:.0f}")
+        ttk.Entry(opts, textvariable=self.eye_var, width=4).pack(side="left")
+        ttk.Label(opts, text="%").pack(side="left")
+        ttk.Label(opts, text=" Kopfabstand:").pack(side="left")
+        self.head_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('head_margin_mm', 3.0)):.1f}")
+        ttk.Entry(opts, textvariable=self.head_var, width=5).pack(side="left")
+        ttk.Label(opts, text="mm").pack(side="left")
+        ttk.Label(opts, text=" Gesichtshöhe:").pack(side="left")
+        self.fill_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('face_fill_ratio', 0.7)) * 100:.0f}")
+        ttk.Entry(opts, textvariable=self.fill_var, width=4).pack(side="left")
+        ttk.Label(opts, text="% der Foto-Höhe").pack(side="left")
+        for var, handler in ((self.eye_var, self._apply_photo_window),
+                             (self.head_var, self._apply_photo_window),
+                             (self.fill_var, self._apply_photo_window)):
+            var.trace_add("write", lambda *_a, h=handler: h())
+
+        # --- Hauptspalten ----------------------------------------------
+        main = ttk.Panedwindow(self, orient="horizontal")
+        main.pack(fill="both", expand=True, padx=6, pady=4)
+
+        # Elementliste
+        left = ttk.Frame(main)
+        main.add(left, weight=1)
+        ttk.Label(left, text="Elemente").pack(anchor="w")
+        self.listbox = tk.Listbox(left, height=18, exportselection=False)
+        self.listbox.pack(fill="both", expand=True)
+        self.listbox.bind("<<ListboxSelect>>", lambda e: self._on_select())
+
+        add_row = ttk.Frame(left)
+        add_row.pack(fill="x", pady=2)
+        self.new_type_var = tk.StringVar(value="text")
+        ttk.Combobox(add_row, textvariable=self.new_type_var, width=14, state="readonly",
+                     values=list(ELEMENT_LABELS)).pack(side="left")
+        ttk.Button(add_row, text="Hinzufügen", command=self._add_element).pack(side="left", padx=2)
+
+        btn_row = ttk.Frame(left)
+        btn_row.pack(fill="x", pady=2)
+        ttk.Button(btn_row, text="Duplizieren", command=self._dup_element).pack(side="left", padx=1)
+        ttk.Button(btn_row, text="Entfernen", command=self._del_element).pack(side="left", padx=1)
+        ttk.Button(btn_row, text="↑", width=2, command=lambda: self._move_element(-1)).pack(side="left")
+        ttk.Button(btn_row, text="↓", width=2, command=lambda: self._move_element(1)).pack(side="left")
+
+        # Vorschau
+        center = ttk.Frame(main)
+        main.add(center, weight=4)
+        self.canvas = tk.Canvas(center, background="#e8e8e8", highlightthickness=1,
+                                highlightbackground="#aaaaaa")
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<ButtonPress-1>", self._on_canvas_press)
+        self.canvas.bind("<B1-Motion>", self._on_canvas_drag)
+        self.canvas.bind("<ButtonRelease-1>", self._on_canvas_release)
+        self.canvas.bind("<Configure>", lambda e: self._redraw())
+
+        # Eigenschaften
+        right = ttk.Frame(main)
+        main.add(right, weight=2)
+        self._build_properties(right)
+
+    def _build_properties(self, parent) -> None:
+        self.props = {}
+        ttk.Label(parent, text="Eigenschaften").pack(anchor="w")
+
+        frame = ttk.Frame(parent)
+        frame.pack(fill="both", expand=True)
+
+        def row(label: str, widget_factory) -> tk.Widget:
+            r = ttk.Frame(frame)
+            r.pack(fill="x", pady=1)
+            ttk.Label(r, text=label, width=15, anchor="w").pack(side="left")
+            widget = widget_factory(r)
+            if isinstance(widget, (ttk.Entry, tk.Entry, ttk.Combobox)):
+                widget.pack(side="left", fill="x", expand=True)
+            else:
+                widget.pack(side="left")
+            return widget
+
+        self.props["type_label"] = row("Typ:", lambda r: ttk.Label(r, text="-"))
+
+        self.props["x"] = row("X (mm):", lambda r: ttk.Entry(r, width=8))
+        self.props["y"] = row("Y (mm):", lambda r: ttk.Entry(r, width=8))
+        self.props["w"] = row("Breite (mm):", lambda r: ttk.Entry(r, width=8))
+        self.props["h"] = row("Höhe (mm):", lambda r: ttk.Entry(r, width=8))
+        self.px_label = row("Pixel @300dpi:", lambda r: ttk.Label(r, text="-"))
+
+        self.props["text"] = row("Text:", lambda r: ttk.Entry(r))
+        self.props["field"] = row("Feld:", lambda r: ttk.Combobox(
+            r, values=self._field_values()))
+        self.props["src"] = row("Bilddatei:", lambda r: ttk.Entry(r))
+
+        self.props["font_family"] = row("Schriftart:", lambda r: ttk.Combobox(
+            r, values=available_font_families()))
+        self.props["font_size_pt"] = row("Schriftgröße:", lambda r: ttk.Entry(r, width=8))
+        self.props["bold_var"] = tk.BooleanVar(value=False)
+        self.props["italic_var"] = tk.BooleanVar(value=False)
+        row("Schriftschnitt:", lambda r: ttk.Checkbutton(
+            r, text="fett", variable=self.props["bold_var"]))
+        row("", lambda r: ttk.Checkbutton(
+            r, text="kursiv", variable=self.props["italic_var"]))
+
+        self.props["color_btn"] = row("Textfarbe:", lambda r: ColorButton(r, "#000000"))
+        self.props["align"] = row("Ausrichtung:", lambda r: ttk.Combobox(
+            r, values=ALIGN_VALUES, width=8, state="readonly"))
+        self.props["valign"] = row("Vertikal:", lambda r: ttk.Combobox(
+            r, values=VALIGN_VALUES, width=8, state="readonly"))
+
+        self.props["wrap_var"] = tk.BooleanVar(value=True)
+        row("Zeilenumbruch:", lambda r: ttk.Checkbutton(
+            r, text="aktiv", variable=self.props["wrap_var"]))
+        self.props["line_spacing"] = row("Zeilenabstand:", lambda r: ttk.Entry(r, width=8))
+        self.props["padding_mm"] = row("Innenabstand:", lambda r: ttk.Entry(r, width=8))
+
+        self.props["fill_btn"] = row("Füllfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
+        self.props["border_btn"] = row("Rahmenfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
+        self.props["border_width_mm"] = row("Rahmenstärke:", lambda r: ttk.Entry(r, width=8))
+        self.props["corner_radius_mm"] = row("Rundung:", lambda r: ttk.Entry(r, width=8))
+
+        self.props["visible_var"] = tk.BooleanVar(value=True)
+        row("Sichtbar:", lambda r: ttk.Checkbutton(
+            r, text="sichtbar", variable=self.props["visible_var"]))
+
+        clear_row = ttk.Frame(frame)
+        clear_row.pack(fill="x", pady=4)
+        ttk.Button(clear_row, text="Füllfarbe entfernen",
+                   command=lambda: self.props["fill_btn"].set("")).pack(side="left", padx=1)
+        ttk.Button(clear_row, text="Rahmen entfernen",
+                   command=lambda: self.props["border_btn"].set("")).pack(side="left", padx=1)
+        ttk.Button(frame, text="Werte übernehmen", command=self._apply_props).pack(fill="x", pady=6)
+
+        for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
+                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
+            widget = self.props[key]
+            widget.bind("<Return>", lambda e: self._apply_props())
+            widget.bind("<FocusOut>", lambda e: self._apply_props())
+        for key in ("field", "font_family", "align", "valign"):
+            self.props[key].bind("<<ComboboxSelected>>", lambda e: self._apply_props())
+        for key in ("bold_var", "italic_var", "wrap_var", "visible_var"):
+            self.props[key].trace_add("write", lambda *_a: self._apply_props())
+        for key in ("color_btn", "fill_btn", "border_btn"):
+            self.props[key].configure(command=self._apply_props)
+
+    def _field_values(self) -> tuple:
+        values = list(DYNAMIC_FIELDS)
+        try:  # Spaltennamen der zuletzt gewählten Excel-Datei anbieten
+            from openpyxl import load_workbook
+
+            path = self.settings.get("last_excel_path", "")
+            if path and Path(path).is_file():
+                wb = load_workbook(str(path), read_only=True, data_only=True)
+                ws = wb.worksheets[0]
+                for cell in next(ws.iter_rows(min_row=1, max_row=1, values_only=True)):
+                    if cell:
+                        values.append(f"extras.{cell}")
+                wb.close()
+        except Exception:
+            pass
+        return tuple(values)
+
+    # ------------------------------------------------------------------
+    # Musterdaten für die Vorschau
+    # ------------------------------------------------------------------
+    def _load_sample_photo(self) -> None:
+        try:
+            from .. import paths as app_paths
+            from ..photo import load_image
+
+            faces = sorted(app_paths.faces_dir().glob("face_*.jpg"))
+            if faces:
+                self._sample_photo = load_image(faces[0])
+        except Exception:
+            self._sample_photo = None
+
+    @staticmethod
+    def _sample_person() -> Person:
+        person = Person(nachname="Muster", vorname="Erika",
+                        zugehoerigkeit="Musterbereich", personalnummer="P-12345")
+        person.flex_items = ["Kraftfahrer", "Service"]
+        person.kuerzel = ["KF", "SE"]
+        person.kuerzel_klartext = ["Kraftfahrer", "Servicekraft"]
+        return person
+
+    # ------------------------------------------------------------------
+    # Vorschau
+    # ------------------------------------------------------------------
+    def _redraw(self) -> None:
+        self.canvas.delete("all")
+        layout = self.layout
+        try:
+            img = render_side(layout, self.side, self._sample_person(),
+                              self._sample_photo, dpi=PREVIEW_DPI, scale=1.0)
+        except Exception:
+            return
+
+        cw = max(1, self.canvas.winfo_width())
+        ch = max(1, self.canvas.winfo_height())
+        scale = min(cw / img.width, ch / img.height, 2.5)
+        self._scale = scale
+        scaled = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))))
+        from PIL import ImageTk
+
+        self._photo_ref = ImageTk.PhotoImage(scaled)
+        ox = (cw - scaled.width) // 2
+        oy = (ch - scaled.height) // 2
+        self._origin = (ox, oy)
+        self.canvas.create_image(ox, oy, image=self._photo_ref, anchor="nw")
+
+        if self.selected is not None and self.selected.visible:
+            e = self.selected
+            x0 = ox + e.x_mm / 25.4 * PREVIEW_DPI * scale
+            y0 = oy + e.y_mm / 25.4 * PREVIEW_DPI * scale
+            x1 = x0 + e.w_mm / 25.4 * PREVIEW_DPI * scale
+            y1 = y0 + e.h_mm / 25.4 * PREVIEW_DPI * scale
+            self.canvas.create_rectangle(x0, y0, x1, y1, outline="#cc0000", width=2,
+                                         dash=(4, 2))
+
+    # ------------------------------------------------------------------
+    # Elementliste
+    # ------------------------------------------------------------------
+    def _elements(self) -> list[LayoutElement]:
+        return self.layout.elements(self.side)
+
+    def _refresh_element_list(self) -> None:
+        self.listbox.delete(0, "end")
+        for e in self._elements():
+            label = ELEMENT_LABELS.get(e.type, e.type)
+            detail = e.text or e.field or e.src or ""
+            if len(detail) > 18:
+                detail = detail[:17] + "…"
+            mark = "" if e.visible else " (verborgen)"
+            self.listbox.insert("end", f"{label}: {detail}{mark}")
+        if self.selected in self._elements():
+            index = self._elements().index(self.selected)
+            self.listbox.selection_clear(0, "end")
+            self.listbox.selection_set(index)
+
+    def _on_select(self) -> None:
+        selection = self.listbox.curselection()
+        if not selection:
+            return
+        index = selection[0]
+        elements = self._elements()
+        if index < len(elements):
+            self.selected = elements[index]
+            self._load_props()
+            self._redraw()
+
+    # ------------------------------------------------------------------
+    # Eigenschaften laden/schreiben
+    # ------------------------------------------------------------------
+    def _load_props(self) -> None:
+        e = self.selected
+        if e is None:
+            return
+        self.props["type_label"].configure(text=ELEMENT_LABELS.get(e.type, e.type))
+        self.props["x"].delete(0, "end"); self.props["x"].insert(0, f"{e.x_mm:.1f}")
+        self.props["y"].delete(0, "end"); self.props["y"].insert(0, f"{e.y_mm:.1f}")
+        self.props["w"].delete(0, "end"); self.props["w"].insert(0, f"{e.w_mm:.1f}")
+        self.props["h"].delete(0, "end"); self.props["h"].insert(0, f"{e.h_mm:.1f}")
+        self.px_label.configure(
+            text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
+        self.props["text"].delete(0, "end"); self.props["text"].insert(0, e.text)
+        self.props["field"].set(e.field)
+        self.props["src"].delete(0, "end"); self.props["src"].insert(0, e.src)
+        self.props["font_family"].set(e.font_family)
+        self.props["font_size_pt"].delete(0, "end")
+        self.props["font_size_pt"].insert(0, f"{e.font_size_pt:.1f}")
+        self.props["bold_var"].set(e.bold)
+        self.props["italic_var"].set(e.italic)
+        self.props["color_btn"].set(e.color)
+        self.props["align"].set(e.align)
+        self.props["valign"].set(e.valign)
+        self.props["wrap_var"].set(e.wrap)
+        self.props["line_spacing"].delete(0, "end")
+        self.props["line_spacing"].insert(0, f"{e.line_spacing:.2f}")
+        self.props["padding_mm"].delete(0, "end")
+        self.props["padding_mm"].insert(0, f"{e.padding_mm:.1f}")
+        self.props["fill_btn"].set(e.fill)
+        self.props["border_btn"].set(e.border_color)
+        self.props["border_width_mm"].delete(0, "end")
+        self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
+        self.props["corner_radius_mm"].delete(0, "end")
+        self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
+        self.props["visible_var"].set(e.visible)
+
+    @staticmethod
+    def _f(widget, default: float = 0.0) -> float:
+        try:
+            return float(widget.get().replace(",", "."))
+        except (ValueError, tk.TclError):
+            return default
+
+    def _apply_props(self) -> None:
+        e = self.selected
+        if e is None:
+            return
+        e.x_mm = self._f(self.props["x"], e.x_mm)
+        e.y_mm = self._f(self.props["y"], e.y_mm)
+        e.w_mm = self._f(self.props["w"], e.w_mm)
+        e.h_mm = self._f(self.props["h"], e.h_mm)
+        e.text = self.props["text"].get()
+        e.field = self.props["field"].get()
+        e.src = self.props["src"].get()
+        e.font_family = self.props["font_family"].get() or e.font_family
+        e.font_size_pt = self._f(self.props["font_size_pt"], e.font_size_pt)
+        e.bold = bool(self.props["bold_var"].get())
+        e.italic = bool(self.props["italic_var"].get())
+        e.color = self.props["color_btn"].get() or e.color
+        e.align = self.props["align"].get() or e.align
+        e.valign = self.props["valign"].get() or e.valign
+        e.wrap = bool(self.props["wrap_var"].get())
+        e.line_spacing = self._f(self.props["line_spacing"], e.line_spacing)
+        e.padding_mm = self._f(self.props["padding_mm"], e.padding_mm)
+        e.fill = self.props["fill_btn"].get()
+        e.border_color = self.props["border_btn"].get()
+        e.border_width_mm = self._f(self.props["border_width_mm"], e.border_width_mm)
+        e.corner_radius_mm = self._f(self.props["corner_radius_mm"], e.corner_radius_mm)
+        e.visible = bool(self.props["visible_var"].get())
+        self.px_label.configure(
+            text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
+        self._refresh_element_list()
+        self._redraw()
+
+    # ------------------------------------------------------------------
+    # Elementaktionen
+    # ------------------------------------------------------------------
+    def _add_element(self) -> None:
+        type_name = self.new_type_var.get()
+        element = LayoutElement(type=type_name, x_mm=5, y_mm=5, w_mm=30, h_mm=10)
+        if type_name == "text":
+            element.text = "Neuer Text"
+        elif type_name == "field":
+            element.field = "name"
+        elif type_name == "photo":
+            element.w_mm, element.h_mm = 27.0, 36.0
+        self._elements().append(element)
+        self.selected = element
+        self._refresh_element_list()
+        self._load_props()
+        self._redraw()
+
+    def _dup_element(self) -> None:
+        if self.selected is None:
+            return
+        copy = self.selected.copy()
+        copy.x_mm += 2.0
+        copy.y_mm += 2.0
+        self._elements().append(copy)
+        self.selected = copy
+        self._refresh_element_list()
+        self._redraw()
+
+    def _del_element(self) -> None:
+        if self.selected is None:
+            return
+        elements = self._elements()
+        if self.selected in elements:
+            elements.remove(self.selected)
+        self.selected = None
+        self._refresh_element_list()
+        self._redraw()
+
+    def _move_element(self, direction: int) -> None:
+        if self.selected is None:
+            return
+        elements = self._elements()
+        if self.selected not in elements:
+            return
+        index = elements.index(self.selected)
+        new_index = max(0, min(len(elements) - 1, index + direction))
+        elements.insert(new_index, elements.pop(index))
+        self._refresh_element_list()
+        self._redraw()
+
+    # ------------------------------------------------------------------
+    # Canvas-Maus (Drag & Drop)
+    # ------------------------------------------------------------------
+    def _hit_test(self, cx: float, cy: float) -> LayoutElement | None:
+        ox, oy = getattr(self, "_origin", (0, 0))
+        scale = getattr(self, "_scale", 1.0)
+        mm_x = (cx - ox) / (PREVIEW_DPI / 25.4 * scale)
+        mm_y = (cy - oy) / (PREVIEW_DPI / 25.4 * scale)
+        for e in reversed(self._elements()):
+            if e.visible and e.x_mm <= mm_x <= e.x_mm + e.w_mm and e.y_mm <= mm_y <= e.y_mm + e.h_mm:
+                return e
+        return None
+
+    def _on_canvas_press(self, event) -> None:
+        element = self._hit_test(event.x, event.y)
+        self.selected = element
+        self._drag_start = (event.x, event.y)
+        if element is not None:
+            self._load_props()
+            self._refresh_element_list()
+        self._redraw()
+
+    def _on_canvas_drag(self, event) -> None:
+        if self.selected is None or self._drag_start is None:
+            return
+        scale = getattr(self, "_scale", 1.0)
+        dx_mm = (event.x - self._drag_start[0]) / (PREVIEW_DPI / 25.4 * scale)
+        dy_mm = (event.y - self._drag_start[1]) / (PREVIEW_DPI / 25.4 * scale)
+        self.selected.x_mm = round(self.selected.x_mm + dx_mm, 2)
+        self.selected.y_mm = round(self.selected.y_mm + dy_mm, 2)
+        self._drag_start = (event.x, event.y)
+        self._load_props()
+        self._redraw()
+
+    def _on_canvas_release(self, _event) -> None:
+        self._drag_start = None
+
+    # ------------------------------------------------------------------
+    # Layout-Aktionen
+    # ------------------------------------------------------------------
+    def _apply_card_size(self) -> None:
+        self.layout.card["width_mm"] = self.card_w.get_float(85.6)
+        self.layout.card["height_mm"] = self.card_h.get_float(53.98)
+        self._redraw()
+
+    def _apply_preset(self) -> None:
+        size = CARD_PRESETS.get(self.preset_var.get())
+        if size:
+            self.card_w.set(size[0])
+            self.card_h.set(size[1])
+            self._apply_card_size()
+
+    def _apply_photo_window(self) -> None:
+        try:
+            self.layout.photo_window["eye_height_ratio"] = float(self.eye_var.get().replace(",", ".")) / 100.0
+        except ValueError:
+            pass
+        try:
+            self.layout.photo_window["head_margin_mm"] = float(self.head_var.get().replace(",", "."))
+        except ValueError:
+            pass
+        try:
+            self.layout.photo_window["face_fill_ratio"] = float(self.fill_var.get().replace(",", ".")) / 100.0
+        except ValueError:
+            pass
+
+    def _apply_back_format(self) -> None:
+        self.layout.back_format = self.back_format_var.get()
+
+    def _on_side(self) -> None:
+        self.side = self.side_var.get()
+        self.selected = None
+        self._refresh_element_list()
+        self._redraw()
+
+    def _new_layout(self) -> None:
+        from ..profiles_io import create_default_layout
+
+        layout = create_default_layout()
+        layout.name = f"Layout {len(self.profile.layouts) + 1}"
+        self.profile.layouts.append(layout)
+        self.profile.active_layout_id = layout.id
+        self.layout = layout
+        self.name_var.set(layout.name)
+        self.selected = None
+        self._refresh_element_list()
+        self._redraw()
+
+    def _dup_layout(self) -> None:
+        data = self.layout.to_dict()
+        copy = CardLayout.from_dict(data)
+        copy.id = ""
+        copy.name = f"{self.layout.name} (Kopie)"
+        self.profile.layouts.append(copy)
+        self.profile.active_layout_id = copy.id
+        self.layout = copy
+        self.name_var.set(copy.name)
+        self._redraw()
+
+    def _del_layout(self) -> None:
+        if len(self.profile.layouts) <= 1:
+            messagebox.showinfo("Layout-Konfigurator",
+                                "Das letzte Layout kann nicht gelöscht werden.")
+            return
+        if messagebox.askyesno("Layout-Konfigurator",
+                               f"Layout '{self.layout.name}' löschen?"):
+            self.profile.layouts.remove(self.layout)
+            self.layout = self.profile.active_layout()
+            self.profile.active_layout_id = self.layout.id
+            self.name_var.set(self.layout.name)
+            self._redraw()
+
+    def _import_layout(self) -> None:
+        path = filedialog.askopenfilename(
+            parent=self, title="Layout importieren",
+            filetypes=[("Layout (JSON)", "*.json"), ("Alle Dateien", "*.*")])
+        if not path:
+            return
+        try:
+            layout = import_layout(Path(path))
+        except Exception as exc:
+            messagebox.showerror("Layout-Konfigurator", f"Import fehlgeschlagen:\n{exc}")
+            return
+        layout.name = f"{layout.name} (importiert)"
+        self.profile.layouts.append(layout)
+        self.profile.active_layout_id = layout.id
+        self.layout = layout
+        self.name_var.set(layout.name)
+        self._redraw()
+
+    def _export_layout(self) -> None:
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Layout exportieren",
+            defaultextension=".json",
+            initialfile=f"{self.layout.name}.json",
+            filetypes=[("Layout (JSON)", "*.json")])
+        if path:
+            self.layout.name = self.name_var.get()
+            export_layout(self.layout, Path(path))
+
+    # ------------------------------------------------------------------
+    # Speichern / Schließen
+    # ------------------------------------------------------------------
+    def save(self) -> None:
+        self.layout.name = self.name_var.get() or self.layout.name
+        self._apply_card_size()
+        self._apply_photo_window()
+        self._apply_back_format()
+        save_profile(self.profile)
+        if self.on_saved:
+            self.on_saved()
+
+    def close(self) -> None:
+        self.save()
+        self.destroy()

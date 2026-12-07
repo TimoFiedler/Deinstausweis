@@ -1,0 +1,262 @@
+"""Parser für die Mitarbeiter.xlsx.
+
+Zwei Varianten werden automatisch erkannt (pro Blatt):
+- FLEX:         Tätigkeiten/Zugehörigkeiten sind mit 0/1 belegt.
+                1 = trifft zu -> wird auf der Rückseite angezeigt.
+- LÄNDERBAHN:   In den Zellen stehen Abkürzungen (einzeln oder kombiniert).
+
+Spaltennamen werden tolerant erkannt (Groß/Klein, Umlaute, Leerzeichen,
+Unterstriche) und sind in den Einstellungen konfigurierbar.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from openpyxl import load_workbook
+
+from .models import Person
+
+# Zeichen, an denen Zellinhalte in mehrere Abkürzungen zerlegt werden
+_SPLIT_RE = re.compile(r"[;,\s/+|&]+")
+
+# Werte, die in FLEX-Spalten vorkommen können
+_FALSY = {"", "0", "0.0", "false", "falsch", "nein", "n", "-"}
+_TRUTHY = {"1", "1.0", "true", "wahr", "ja", "j", "x", "+"}
+
+
+def norm_key(value) -> str:
+    """Normalisiert einen Spaltennamen: klein, Umlaute transliteriert, nur a-z0-9."""
+    s = str(value or "").strip().lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        s = s.replace(a, b)
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def _cell_str(value) -> str:
+    """Zellwert als sauberer String (ohne .0 bei ganzen Zahlen)."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _is_truthy(value) -> bool:
+    return _cell_str(value).lower() in _TRUTHY
+
+
+def _is_boolish(value) -> bool:
+    v = _cell_str(value).lower()
+    return v in _TRUTHY or v in _FALSY
+
+
+@dataclass
+class SheetData:
+    """Ein gelesenes Blatt mit erkanntem Format und aufbereiteten Personen."""
+
+    name: str
+    format: str                      # flex | laenderbahn
+    headers: list[str] = field(default_factory=list)
+    persons: list[Person] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ParsedWorkbook:
+    sheets: list[SheetData] = field(default_factory=list)
+
+    def pick(self, prefer: str = "auto") -> SheetData | None:
+        """Wählt das passende Blatt für die gewünschte Rückseiten-Art."""
+        if not self.sheets:
+            return None
+        prefer = (prefer or "auto").lower()
+        if prefer in ("flex", "laenderbahn"):
+            for sheet in self.sheets:
+                if sheet.format == prefer:
+                    return sheet
+            # Blattname als Indiz (z. B. "FLEX", "Länderbahn")
+            for sheet in self.sheets:
+                if prefer in norm_key(sheet.name):
+                    return sheet
+        return self.sheets[0]
+
+
+# ---------------------------------------------------------------------------
+# Spaltenerkennung
+# ---------------------------------------------------------------------------
+
+def _match_columns(headers: list[str], synonyms: dict[str, list[str]]) -> dict[str, int]:
+    """Ordnet logische Felder (nachname, ...) auf Spaltenindizes zu."""
+    norm_headers = [norm_key(h) for h in headers]
+    mapping: dict[str, int] = {}
+    used: set[int] = set()
+
+    for field_name, syn_list in synonyms.items():
+        wanted = {norm_key(s) for s in syn_list if norm_key(s)}
+        for idx, nh in enumerate(norm_headers):
+            if idx in used or not nh:
+                continue
+            if nh in wanted:
+                mapping[field_name] = idx
+                used.add(idx)
+                break
+        else:
+            # Teil-Übereinstimmung (z. B. "nameundvorname" enthält "name")
+            for idx, nh in enumerate(norm_headers):
+                if idx in used or not nh:
+                    continue
+                if any(nh.startswith(w) or w in nh for w in wanted if len(w) >= 4):
+                    mapping[field_name] = idx
+                    used.add(idx)
+                    break
+    return mapping
+
+
+def _detect_format(rows: list[tuple], person_cols: set[int]) -> tuple[str, str]:
+    """Erkennt 'flex' oder 'laenderbahn' anhand der Datenzellen."""
+    boolish = 0
+    textish = 0
+    for row in rows[:200]:
+        for idx, value in enumerate(row):
+            if idx in person_cols:
+                continue
+            if value is None or _cell_str(value) == "":
+                continue
+            if _is_boolish(value):
+                boolish += 1
+            else:
+                textish += 1
+    if boolish == 0 and textish == 0:
+        return "flex", "Keine Aktivitätsdaten gefunden – Standard FLEX angenommen."
+    if boolish >= textish:
+        return "flex", ""
+    return "laenderbahn", ""
+
+
+# ---------------------------------------------------------------------------
+# Haupteinstieg
+# ---------------------------------------------------------------------------
+
+def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
+    """Liest die Mitarbeiter.xlsx und liefert pro Blatt aufbereitete Personen."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Mitarbeiter-Datei nicht gefunden: {path}")
+
+    synonyms = (
+        settings.column_synonyms
+        if settings is not None
+        else {
+            "nachname": ["nachname", "name", "familienname"],
+            "vorname": ["vorname", "firstname"],
+            "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung", "einsatzort"],
+            "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
+        }
+    )
+    flex_labels = settings.flex_labels if settings is not None else {}
+    abbr_labels = settings.abbr_labels if settings is not None else {}
+
+    wb = load_workbook(str(path), data_only=True, read_only=True)
+    result = ParsedWorkbook()
+
+    try:
+        for ws in wb.worksheets:
+            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
+            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            if not rows:
+                continue
+
+            # Kopfzeile suchen: erste Zeile mit mindestens zwei erkannten Feldern
+            header_idx = 0
+            best_hits = 0
+            for i, row in enumerate(rows[:5]):
+                mapping = _match_columns([_cell_str(c) for c in row], synonyms)
+                if len(mapping) > best_hits:
+                    best_hits = len(mapping)
+                    header_idx = i
+            headers = [_cell_str(c) for c in rows[header_idx]]
+            data_rows = rows[header_idx + 1:]
+            if not data_rows:
+                continue
+
+            person_cols_map = _match_columns(headers, synonyms)
+            warnings: list[str] = []
+            if "nachname" not in person_cols_map:
+                # Fallback: 1. Spalte = Nachname, 2. = Vorname
+                warnings.append(
+                    f"Blatt '{ws.title}': Spalten nicht erkannt – "
+                    "Positionen 1/2/3 als Nachname/Vorname/Zugehörigkeit angenommen."
+                )
+                person_cols_map = {"nachname": 0, "vorname": 1, "zugehoerigkeit": 2}
+            person_cols = set(person_cols_map.values())
+
+            sheet_format, fmt_msg = _detect_format(data_rows, person_cols)
+            if fmt_msg:
+                warnings.append(f"Blatt '{ws.title}': {fmt_msg}")
+            # Blattname als harter Hinweis
+            name_norm = norm_key(ws.title)
+            if "flex" in name_norm:
+                sheet_format = "flex"
+            elif "landerbahn" in name_norm or "lander" in name_norm:
+                sheet_format = "laenderbahn"
+
+            persons: list[Person] = []
+            for row_no, row in enumerate(data_rows, start=header_idx + 2):
+                get = lambda key: _cell_str(row[person_cols_map[key]]) if person_cols_map.get(key, -1) < len(row) else ""  # noqa: E731
+                nachname = get("nachname")
+                vorname = get("vorname")
+                if not nachname and not vorname:
+                    continue
+
+                person = Person(
+                    nachname=nachname,
+                    vorname=vorname,
+                    zugehoerigkeit=get("zugehoerigkeit"),
+                    personalnummer=get("personalnummer"),
+                    sheet=ws.title,
+                    row=row_no,
+                )
+
+                for idx, value in enumerate(row):
+                    if idx in person_cols or idx >= len(headers):
+                        continue
+                    header = headers[idx] or f"Spalte{idx + 1}"
+                    cell = _cell_str(value)
+                    if not cell:
+                        continue
+                    if sheet_format == "flex":
+                        if _is_truthy(value):
+                            label = flex_labels.get(header) or flex_labels.get(norm_key(header)) or header
+                            person.flex_items.append(str(label))
+                    else:
+                        for token in _SPLIT_RE.split(cell):
+                            token = token.strip()
+                            if not token:
+                                continue
+                            person.kuerzel.append(token)
+                            person.kuerzel_klartext.append(
+                                abbr_labels.get(token.upper(), token)
+                            )
+                    # Zusatzspalten immer merken (für benutzerdefinierte Felder)
+                    person.extras[header] = cell
+
+                persons.append(person)
+
+            result.sheets.append(
+                SheetData(
+                    name=ws.title,
+                    format=sheet_format,
+                    headers=headers,
+                    persons=persons,
+                    warnings=warnings,
+                )
+            )
+    finally:
+        wb.close()
+
+    return result

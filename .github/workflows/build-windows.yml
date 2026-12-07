@@ -1,0 +1,98 @@
+# Baut die Windows-EXE (all-in-one) und prüft sie mit dem Self-Test.
+# - workflow_dispatch: manueller Start (Artefakt wird hochgeladen)
+# - Tag "v*": zusätzlich wird ein Release mit der EXE als Asset angelegt
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/**"]
+    paths: ["src/**", "build/**", "assets/**", "requirements*.txt", ".github/workflows/**"]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Self-Test im Quelltext
+        run: python -m dienstausweis --selftest
+        env:
+          PYTHONPATH: src
+
+      - name: EXE bauen (PyInstaller --onefile)
+        run: pyinstaller --noconfirm build/dienstausweis.spec --distpath dist --workpath build/pyinstaller-work
+
+      - name: Self-Test der fertigen EXE
+        run: dist\Dienstausweis-Generator.exe --selftest
+
+      - name: GUI-Smoke der fertigen EXE
+        run: dist\Dienstausweis-Generator.exe --gui-smoke
+
+      - name: GUI-Screenshot ins Repository übernehmen (Branch-Build)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+        shell: pwsh
+        run: |
+          # Schritt darf den Build niemals fehlschlagen lassen (Screenshot ist Zusatz).
+          try {
+            if (Test-Path gui_smoke.png) {
+              New-Item -ItemType Directory -Force docs/images | Out-Null
+              Copy-Item gui_smoke.png docs/images/gui.png -Force
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git add docs/images/gui.png
+              git diff --cached --quiet
+              if ($LASTEXITCODE -ne 0) {
+                git commit -m "docs: GUI-Screenshot aus dem Build-Smoke-Test"
+                git fetch origin $env:GITHUB_REF_NAME
+                git rebase "origin/$env:GITHUB_REF_NAME"
+                if ($LASTEXITCODE -eq 0) {
+                  git push origin "HEAD:$env:GITHUB_REF_NAME"
+                } else {
+                  git rebase --abort 2>$null
+                  Write-Host "Screenshot-Push uebersprungen (Konflikt mit neuerem Commit)."
+                }
+              }
+            }
+          } catch {
+            Write-Host "Screenshot-Uebernahme uebersprungen: $_"
+          }
+          exit 0
+
+      - name: Self-Test-Bericht sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-report
+          path: data/selftest_report.txt
+          if-no-files-found: ignore
+
+      - name: EXE als Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dienstausweis-Generator
+          path: dist/Dienstausweis-Generator.exe
+
+      - name: Release mit EXE anlegen (bei Tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" "dist/Dienstausweis-Generator.exe" `
+            --title "Dienstausweis-Generator ${{ github.ref_name }}" `
+            --notes "Fertige Windows-EXE (all-in-one, ohne Installation lauffähig). Self-Test: alle Tests bestanden."
