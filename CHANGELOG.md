@@ -3,6 +3,31 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.2.0] – 2026-12-07
+
+### Geändert
+
+- **Komplettes UI-Redesign** im modernen Business-Stil – die gesamte
+  Geschäftslogik bleibt unverändert:
+  - **Kopfbereich** mit Titel, Beschreibung und Statusanzeige (Bereit /
+    Verarbeitung läuft / Erfolgreich abgeschlossen / Fehler aufgetreten).
+  - **Karten-Layout** mit klaren Funktionsbereichen „01 · Profil & Layout“,
+    „02 · Dateien & Speicherort“ und „Ergebnisse“ – weiße Karten mit
+    abgerundeten Ecken auf dezentem Hellgrau (#F3F6FB).
+  - **Hervorgehobener Generierungsbereich** „03 · AUSGABE ERSTELLEN“ in
+    Marineblau (#172554) mit großer Aktionsschaltfläche „Ausweise generieren →“,
+    modernem Fortschrittsbalken und Phasen-Beschreibungen
+    (Excel einlesen → Fotos verarbeiten → Ausweise erstellen → abgeschlossen).
+  - **Werkzeugleiste** „WEITERE WERKZEUGE“ mit Einstellungen und Self-Test.
+  - **Ergebnis-Reiter**: Statusübersicht mit moderner Tabelle (große Zeilen,
+    dezente Auswahlfarben, Zebrastreifen) und Protokoll als dunkle
+    Entwicklerkonsole (#111827, Monospace, INFO/WARNING/ERROR farbig).
+  - **Typografie**: Segoe UI, großzügige Abstände, einheitliche Größen,
+    Mindestfenstergröße 960×760.
+- Design-Palette der Oberfläche an die neuen Vorgaben angepasst (auch als
+  Voreinstellung „Hell“); alle Farben bleiben in den Einstellungen
+  einzeln änderbar.
+
 ## [1.1.0] – 2026-12-07
 
 ### Neu

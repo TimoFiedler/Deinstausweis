@@ -95,12 +95,16 @@ class SettingsDialog(tk.Toplevel):
 
         self.ui_color_btns: dict[str, ColorButton] = {}
         for key, label in (("background", "Hintergrund:"),
-                           ("surface", "Flächen:"),
-                           ("accent", "Akzent:"),
+                           ("surface", "Karten/Flächen:"),
+                           ("primary", "Marineblau (Panels):"),
+                           ("accent", "Akzent (Aktionen):"),
                            ("text", "Text:"),
-                           ("entry_background", "Eingabefelder:")):
-            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=3)
-            ttk.Label(row, text=label, width=18).pack(side="left")
+                           ("muted", "Text gedämpft:"),
+                           ("entry_background", "Eingabefelder:"),
+                           ("border", "Rahmen:"),
+                           ("console_bg", "Konsole:")):
+            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+            ttk.Label(row, text=label, width=22).pack(side="left")
             btn = ColorButton(row, ui.get(key, "#000000"))
             btn.pack(side="left")
             btn.configure(command=self._ui_preview)

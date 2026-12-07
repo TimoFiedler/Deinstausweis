@@ -210,8 +210,9 @@ Unter **Einstellungen → Oberfläche** lässt sich das Erscheinungsbild der
 gesamten Anwendung gestalten:
 
 - **Voreinstellungen**: *Hell*, *Dunkel* oder *Individuell*.
-- **Einzelfarben**: Hintergrund, Flächen, Akzent (hervorgehobene Bedienelemente),
-  Text und Eingabefelder – jeweils über den Farbwähler.
+- **Einzelfarben**: Hintergrund, Karten/Flächen, Marineblau (Panels),
+  Akzent (Aktionen), Text, gedämpfter Text, Eingabefelder, Rahmen und
+  Konsolenfläche – jeweils über den Farbwähler.
 - **Schriftgröße**: 7–24 Punkt für alle Bedienelemente.
 
 Jede Änderung wirkt **sofort in allen Fenstern** (Hauptfenster,

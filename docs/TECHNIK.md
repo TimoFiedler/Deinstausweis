@@ -76,9 +76,11 @@ Deinstausweis/
 - **Kern-Module ohne GUI-Import** – `--selftest` und `--generate` laufen ohne
   tkinter (wichtig für CI und Headless-Betrieb).
 - **GUI (tkinter)** importiert den Kern und läuft in Threads mit Queues
-  (Fortschritt/Log bleiben flüssig).
+  (Fortschritt/Log bleiben flüssig). Das UI-Redesign (Version 1.2) nutzt ein
+  Karten-Layout (`gui/common.py: Card`, `StatusPill`) und die Design-Tokens in
+  `gui/theme.py` (Segoe UI, Marineblau/Akzentblau, heller Hintergrund).
 - **Alle Werte sind konfigurierbar**: Layouts/Profile als JSON, Spaltennamen,
-  0/1- und Abkürzungs-Mappings, Ausgabeoptionen in `settings.json`.
+  0/1- und Abkürzungs-Mappings, Ausgabeoptionen und UI-Farben in `settings.json`.
 
 ## 3. Datenspeicher (portabel, neben der EXE)
 
@@ -139,12 +141,20 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
   "ui": {
     "preset": "hell",
     "font_size": 10,
-    "background": "#f0f0f0",
-    "surface": "#ffffff",
-    "accent": "#1f4e79",
-    "text": "#1a1a1a",
-    "muted": "#606060",
-    "entry_background": "#ffffff"
+    "font_family": "Segoe UI",
+    "background": "#F3F6FB",
+    "surface": "#FFFFFF",
+    "border": "#E2E8F0",
+    "primary": "#172554",
+    "accent": "#2563EB",
+    "text": "#1E293B",
+    "muted": "#64748B",
+    "entry_background": "#FFFFFF",
+    "console_bg": "#111827",
+    "console_fg": "#E5E7EB",
+    "success": "#16A34A",
+    "danger": "#DC2626",
+    "on_primary": "#FFFFFF"
   }
 }
 ```

@@ -52,6 +52,101 @@ def px_to_mm(value: float, dpi: int) -> float:
     return float(value) * 25.4 / dpi
 
 
+class Card(tk.Frame):
+    """Weiße Karte mit abgerundeten Ecken (moderner Kartenbereich).
+
+    Der Hintergrund wird per PIL gezeichnet (antialiasted), der Inhalt liegt
+    im Attribut ``body``. Farben folgen dem Farbschema (theme.CURRENT_UI).
+    """
+
+    def __init__(self, master, radius: int = 12, pad: int = 18, **kwargs):
+        from . import theme as theme_mod
+
+        self._theme_mod = theme_mod
+        ui = theme_mod.CURRENT_UI
+        self.ui_key = "background"           # Ecken zeigen den Seitenhintergrund
+        super().__init__(master, bg=ui["background"], highlightthickness=0, **kwargs)
+        self._radius = radius
+        self._pad = pad
+
+        self._canvas = tk.Canvas(self, highlightthickness=0, bd=0, bg=ui["background"])
+        self._canvas.is_card_canvas = True
+        self._canvas.redraw_card = self._redraw
+        self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
+
+        self.body = tk.Frame(self, bg=ui["surface"])
+        self.body.ui_key = "surface"
+
+        self._bg_ref = None
+        self.bind("<Configure>", self._on_configure, add=True)
+        self._on_configure()
+
+    def _on_configure(self, _event=None) -> None:
+        w = max(16, self.winfo_width())
+        h = max(16, self.winfo_height())
+        self.body.place(x=2, y=2, width=max(0, w - 4), height=max(0, h - 4))
+        self._redraw(self._theme_mod.CURRENT_UI)
+
+    def _redraw(self, ui: dict | None = None) -> None:
+        ui = ui or self._theme_mod.CURRENT_UI
+        w = max(16, self.winfo_width())
+        h = max(16, self.winfo_height())
+        try:
+            from PIL import Image, ImageDraw, ImageTk
+
+            img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            draw.rounded_rectangle(
+                [1, 1, w - 2, h - 2], radius=self._radius,
+                fill=ui["surface"], outline=ui.get("border", "#E2E8F0"), width=1)
+            self._bg_ref = ImageTk.PhotoImage(img)
+            self._canvas.delete("all")
+            self._canvas.create_image(0, 0, image=self._bg_ref, anchor="nw")
+        except Exception:
+            self._canvas.configure(bg=ui["surface"])
+
+
+class StatusPill(tk.Frame):
+    """Statusanzeige oben rechts (Punkt + Text)."""
+
+    STATES: dict[str, tuple[str, str]] = {
+        # Zustand: (Text, Farbschlüssel)
+        "bereit": ("Bereit", "success"),
+        "arbeit": ("Verarbeitung läuft", "accent"),
+        "fertig": ("Erfolgreich abgeschlossen", "success"),
+        "fehler": ("Fehler aufgetreten", "danger"),
+    }
+
+    def __init__(self, master, state: str = "bereit", bg_key: str = "surface"):
+        from . import theme as theme_mod
+
+        self._theme_mod = theme_mod
+        ui = theme_mod.CURRENT_UI
+        self.ui_key = bg_key
+        super().__init__(master, bg=ui.get(bg_key, ui["surface"]))
+        self._dot = tk.Canvas(self, width=12, height=12, highlightthickness=0,
+                              bg=ui.get(bg_key, ui["surface"]))
+        self._dot.ui_key = bg_key
+        self._dot.pack(side="left", padx=(0, 8))
+        self._label = tk.Label(self, text="", font=(ui.get("font_family", "Segoe UI"),
+                                                    ui.get("font_size", 10), "bold"))
+        self._label.ui_key = bg_key
+        self._label.pack(side="left")
+        self._state = ""
+        self.set(state)
+
+    def set(self, state: str) -> None:
+        ui = self._theme_mod.CURRENT_UI
+        text, color_key = self.STATES.get(state, self.STATES["bereit"])
+        dot_color = ui.get(color_key, color_key)
+        bg = ui.get(self.ui_key, ui["surface"])
+        self._state = state
+        self._dot.delete("all")
+        self._dot.create_oval(2, 2, 11, 11, fill=dot_color, outline=dot_color)
+        self._label.configure(text=text, bg=bg,
+                              fg=ui.get(color_key, color_key))
+
+
 class ColorButton(tk.Button):
     """Schaltfläche, die eine Farbe anzeigt und per Farbdialog ändert."""
 

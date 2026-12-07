@@ -465,8 +465,8 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         ui2 = resolve_ui(_make_settings(workdir / "settings_ui.json"))
         if ui2["background"] != PRESETS["dunkel"]["background"] or ui2["font_size"] != 12:
             raise AssertionError(f"UI-Einstellungen nicht gespeichert: {ui2}")
-        if PRESETS["hell"]["accent"] != "#1f4e79":
-            raise AssertionError("Schema 'hell' fehlerhaft")
+        if PRESETS["hell"]["accent"] != "#2563EB" or PRESETS["hell"]["background"] != "#F3F6FB":
+            raise AssertionError("Design-Palette 'hell' fehlerhaft")
         return "Farbschema (hell/dunkel/individuell) speicherbar"
 
     check("UI-Einstellungen (Farben, Schriftgröße, Schemata)", t_ui_settings)

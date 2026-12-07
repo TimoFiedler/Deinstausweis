@@ -1,8 +1,10 @@
-"""Farbschema der Oberfläche: hell, dunkel oder individuell.
+"""Farbschema und Design-Tokens der Oberfläche.
 
-Alle Farben und die Schriftgröße sind in den Einstellungen konfigurierbar
-("ui"-Abschnitt) und werden sofort auf alle Fenster angewendet – auch auf
-bereits geöffnete (Konfigurator, Dialoge).
+Das Design folgt einer modernen Business-Optik: heller Hintergrund (#F3F6FB),
+weiße Karten, Marineblau (#172554) und kräftiges Blau (#2563EB), Segoe UI.
+
+Alle Farben sind in den Einstellungen konfigurierbar ("ui"-Abschnitt) und
+werden sofort auf alle Fenster angewendet – auch auf bereits geöffnete.
 
 Hinweis: tkinter wird erst in apply_theme() benötigt – die Konstanten und
 resolve_ui() laufen auch ohne GUI (Self-Test).
@@ -10,31 +12,49 @@ resolve_ui() laufen auch ohne GUI (Self-Test).
 
 from __future__ import annotations
 
-# Voreinstellungen für die Farbschemata
+# Voreinstellungen für die Farbschemata (Design-Tokens)
 PRESETS: dict[str, dict] = {
     "hell": {
-        "background": "#f0f0f0",
-        "surface": "#ffffff",
-        "accent": "#1f4e79",
-        "text": "#1a1a1a",
-        "muted": "#606060",
-        "entry_background": "#ffffff",
+        "background": "#F3F6FB",      # Seitenhintergrund (dezent hellgrau)
+        "surface": "#FFFFFF",         # weiße Karten
+        "border": "#E2E8F0",          # dezente Kartenränder
+        "primary": "#172554",         # dunkles Marineblau (Panels, Titel)
+        "accent": "#2563EB",          # kräftiges Blau (Aktionen)
+        "text": "#1E293B",
+        "muted": "#64748B",
+        "entry_background": "#FFFFFF",
+        "console_bg": "#111827",      # Protokoll-Konsole
+        "console_fg": "#E5E7EB",
+        "success": "#16A34A",
+        "danger": "#DC2626",
+        "on_primary": "#FFFFFF",
     },
     "dunkel": {
-        "background": "#2b2b2b",
-        "surface": "#3c3c3c",
-        "accent": "#4a9eda",
-        "text": "#e8e8e8",
-        "muted": "#a0a0a0",
-        "entry_background": "#454545",
+        "background": "#0F172A",
+        "surface": "#1E293B",
+        "border": "#334155",
+        "primary": "#0B1220",
+        "accent": "#3B82F6",
+        "text": "#E2E8F0",
+        "muted": "#94A3B8",
+        "entry_background": "#273549",
+        "console_bg": "#0B1220",
+        "console_fg": "#E5E7EB",
+        "success": "#22C55E",
+        "danger": "#EF4444",
+        "on_primary": "#FFFFFF",
     },
 }
 
 DEFAULT_UI: dict = {
     "preset": "hell",           # hell | dunkel | individuell
     "font_size": 10,
+    "font_family": "Segoe UI",
     **PRESETS["hell"],
 }
+
+# Wird von apply_theme() aktualisiert; Bausteine (Karten etc.) lesen daraus.
+CURRENT_UI: dict = dict(DEFAULT_UI)
 
 
 def resolve_ui(settings=None) -> dict:
@@ -48,9 +68,14 @@ def resolve_ui(settings=None) -> dict:
     return ui
 
 
-def _shade(color: str, factor: float) -> str:
+def color(ui: dict, name_or_color: str, fallback: str = "#000000") -> str:
+    """Löst einen UI-Farbschlüssel auf (oder gibt die Farbe selbst zurück)."""
+    return ui.get(name_or_color, name_or_color or fallback)
+
+
+def _shade(color_hex: str, factor: float) -> str:
     """Farbe abdunkeln (factor < 1) oder aufhellen (factor > 1)."""
-    c = (color or "#808080").lstrip("#")
+    c = (color_hex or "#808080").lstrip("#")
     if len(c) == 3:
         c = "".join(ch * 2 for ch in c)
     try:
@@ -65,10 +90,14 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     import tkinter as tk
     from tkinter import ttk
 
+    global CURRENT_UI
     ui = ui or resolve_ui(settings)
+    CURRENT_UI = dict(ui)
+
     bg, surface = ui["background"], ui["surface"]
     accent, text = ui["accent"], ui["text"]
     muted, entry_bg = ui["muted"], ui["entry_background"]
+    border = ui.get("border", _shade(bg, 0.9))
     hover = _shade(accent, 0.85)
 
     try:
@@ -77,59 +106,85 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     except tk.TclError:
         return
 
-    style.configure(".", background=bg, foreground=text, bordercolor=_shade(bg, 0.85),
+    family = ui.get("font_family") or "Segoe UI"
+    base_font = (family, ui["font_size"])
+    bold_font = (family, ui["font_size"], "bold")
+
+    style.configure(".", background=bg, foreground=text, bordercolor=border,
                     darkcolor=_shade(bg, 0.9), lightcolor=_shade(bg, 1.05),
-                    fieldbackground=entry_bg, troughcolor=_shade(bg, 0.9),
+                    fieldbackground=entry_bg, troughcolor=_shade(bg, 0.88),
                     selectbackground=accent, selectforeground="#ffffff",
-                    insertcolor=text, font=("TkDefaultFont", ui["font_size"]))
+                    insertcolor=text, font=base_font)
     style.configure("TFrame", background=bg)
     style.configure("TLabel", background=bg, foreground=text)
-    style.configure("TButton", background=surface, foreground=text, focuscolor=bg)
+    style.configure("TButton", background=surface, foreground=text, focuscolor=bg,
+                    padding=(12, 8), font=base_font)
     style.map("TButton",
+              background=[("active", _shade(surface, 0.94)), ("pressed", _shade(surface, 0.88))],
+              foreground=[("active", text), ("pressed", text)])
+    style.configure("Accent.TButton", background=accent, foreground="#ffffff",
+                    padding=(14, 9), font=bold_font)
+    style.map("Accent.TButton",
               background=[("active", hover), ("pressed", _shade(accent, 0.7))],
               foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
-    style.configure("Accent.TButton", background=accent, foreground="#ffffff")
-    style.map("Accent.TButton",
-              background=[("active", hover), ("pressed", _shade(accent, 0.7))])
+    style.configure("CTA.TButton", background=accent, foreground="#ffffff",
+                    padding=(28, 14), font=(family, ui["font_size"] + 2, "bold"))
+    style.map("CTA.TButton",
+              background=[("active", hover), ("pressed", _shade(accent, 0.7)),
+                          ("disabled", _shade(accent, 1.35))],
+              foreground=[("disabled", _shade("#ffffff", 0.95))])
+    style.configure("Ghost.TButton", background=bg, foreground=text,
+                    padding=(12, 8), font=base_font)
+    style.map("Ghost.TButton",
+              background=[("active", _shade(bg, 0.94)), ("pressed", _shade(bg, 0.88))])
     style.configure("TEntry", fieldbackground=entry_bg, foreground=text,
-                    insertcolor=text)
+                    insertcolor=text, padding=(10, 8))
     style.configure("TCombobox", fieldbackground=entry_bg, foreground=text,
-                    background=surface, arrowcolor=text)
+                    background=surface, arrowcolor=text, padding=(10, 8))
     style.map("TCombobox",
               fieldbackground=[("readonly", entry_bg)],
               foreground=[("readonly", text)],
               selectbackground=[("readonly", entry_bg)],
-              selectforeground=[("readonly", text)])
+              selectforeground=[("readonly", text)],
+              arrowcolor=[("readonly", text)])
     style.configure("TCheckbutton", background=bg, foreground=text, focuscolor=bg)
     style.configure("TRadiobutton", background=bg, foreground=text, focuscolor=bg)
     style.configure("TLabelframe", background=bg, foreground=text)
     style.configure("TLabelframe.Label", background=bg, foreground=text)
-    style.configure("TNotebook", background=bg, bordercolor=_shade(bg, 0.85))
-    style.configure("TNotebook.Tab", background=_shade(bg, 0.92), foreground=text,
-                    padding=[10, 4])
+    style.configure("TNotebook", background=bg, bordercolor=border)
+    style.configure("TNotebook.Tab", background=_shade(bg, 0.93), foreground=text,
+                    padding=[18, 9], font=bold_font)
     style.map("TNotebook.Tab",
               background=[("selected", surface)],
               expand=[("selected", [1, 1, 1, 0])])
     style.configure("Treeview", background=surface, foreground=text,
-                    fieldbackground=surface, bordercolor=_shade(bg, 0.85))
+                    fieldbackground=surface, bordercolor=border,
+                    rowheight=30, font=base_font)
     style.map("Treeview",
               background=[("selected", accent)],
               foreground=[("selected", "#ffffff")])
-    style.configure("Treeview.Heading", background=_shade(bg, 0.9), foreground=text)
+    style.configure("Treeview.Heading", background=_shade(bg, 0.9), foreground=text,
+                    font=bold_font, padding=(8, 8))
+    style.map("Treeview.Heading", background=[("active", _shade(bg, 0.86))])
     style.configure("Vertical.TScrollbar", background=_shade(bg, 0.92),
-                    troughcolor=bg, arrowcolor=text)
+                    troughcolor=bg, arrowcolor=text, bordercolor=bg)
     style.configure("Horizontal.TScrollbar", background=_shade(bg, 0.92),
-                    troughcolor=bg, arrowcolor=text)
-    style.configure("TProgressbar", background=accent, troughcolor=_shade(bg, 0.9))
+                    troughcolor=bg, arrowcolor=text, bordercolor=bg)
+    style.configure("TProgressbar", background=accent,
+                    troughcolor=_shade(bg, 0.88), bordercolor=_shade(bg, 0.88))
+    style.configure("Navy.TProgressbar", background=ui.get("accent", accent),
+                    troughcolor=_shade(ui.get("primary", "#172554"), 1.6),
+                    bordercolor=_shade(ui.get("primary", "#172554"), 1.6))
 
-    # Schriftgrößen der benannten Schriften (wirkt auf alle Widgets)
+    # Schriftgrößen/-familie der benannten Schriften (wirkt auf alle Widgets)
     from tkinter import font as tkfont
 
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont",
                  "TkCaptionFont", "TkSmallCaptionFont", "TkFixedFont"):
         try:
             f = tkfont.nametofont(name)
-            f.configure(size=ui["font_size"] + (1 if "Heading" in name else 0))
+            f.configure(family=family if name != "TkFixedFont" else "Consolas",
+                        size=ui["font_size"] + (1 if "Heading" in name else 0))
         except tk.TclError:
             pass
 
@@ -141,13 +196,22 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
 
 
 def _apply_raw_widgets(widget, ui: dict) -> None:
-    """Färbt klassische tk-Widgets (Text, Listbox, Canvas, Toplevel …) ein."""
+    """Färbt klassische tk-Widgets (Text, Listbox, Canvas, Label, Frame …) ein.
+
+    Widgets mit dem Attribut ``ui_key`` (Schlüssel aus dem Farbschema bzw.
+    Literal) erhalten diese Hintergrundfarbe; ``ui_fg`` steuert die Schrift.
+    """
     import tkinter as tk
+
     for child in widget.winfo_children():
         cls = child.winfo_class()
+        ui_key = getattr(child, "ui_key", None)
+        ui_fg = getattr(child, "ui_fg", None)
         try:
             if cls == "Text":
-                child.configure(bg=ui["surface"], fg=ui["text"],
+                child.configure(bg=ui.get("console_bg", ui["surface"])
+                                if getattr(child, "is_console", False) else ui["surface"],
+                                fg=ui.get("console_fg", ui["text"]),
                                 insertbackground=ui["text"],
                                 selectbackground=ui["accent"],
                                 selectforeground="#ffffff")
@@ -157,10 +221,28 @@ def _apply_raw_widgets(widget, ui: dict) -> None:
                                 selectforeground="#ffffff",
                                 highlightbackground=ui["background"])
             elif cls == "Canvas":
-                child.configure(bg=_shade(ui["background"], 0.95),
-                                highlightbackground=_shade(ui["background"], 0.8))
+                if ui_key:
+                    child.configure(bg=color(ui, ui_key))
+                elif not getattr(child, "is_card_canvas", False):
+                    child.configure(bg=_shade(ui["background"], 0.95),
+                                    highlightbackground=_shade(ui["background"], 0.8))
+                redraw = getattr(child, "redraw_card", None)
+                if redraw is not None:
+                    redraw(ui)
             elif cls in ("Toplevel", "Frame", "Labelframe"):
-                child.configure(bg=ui["background"])
+                child.configure(bg=color(ui, ui_key) if ui_key else ui["background"])
+            elif cls == "Label":
+                if ui_key or ui_fg:
+                    cfg = {}
+                    if ui_key:
+                        cfg["bg"] = color(ui, ui_key)
+                    if ui_fg:
+                        cfg["fg"] = color(ui, ui_fg)
+                    child.configure(**cfg)
+            elif cls == "Checkbutton":
+                if ui_key or ui_fg:
+                    child.configure(**({"bg": color(ui, ui_key)} if ui_key else {}),
+                                    **({"fg": color(ui, ui_fg)} if ui_fg else {}))
         except tk.TclError:
             pass
         _apply_raw_widgets(child, ui)
