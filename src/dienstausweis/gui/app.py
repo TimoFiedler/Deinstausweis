@@ -793,6 +793,10 @@ def gui_smoke() -> int:
         print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test-Dialog ok.")
         return 0
     except Exception:
+        tb = traceback.format_exc()
         print("GUI-Smoke FEHLGESCHLAGEN:")
-        traceback.print_exc()
+        print(tb)
+        # Als GitHub-Annotation ausgeben (über die CI-API lesbar)
+        for line in tb.strip().splitlines():
+            print(f"::error title=GUI-Smoke::{line}")
         return 1

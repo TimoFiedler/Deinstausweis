@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import traceback
 
 from . import __version__, paths
 from .logging_setup import setup_logging
@@ -94,9 +95,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report.ok else 1
 
     if args.gui_smoke:
-        from .gui.app import gui_smoke
+        try:
+            from .gui.app import gui_smoke
 
-        return gui_smoke()
+            return gui_smoke()
+        except Exception:  # pragma: no cover - Diagnose für die Build-CI
+            tb = traceback.format_exc()
+            print(tb)
+            for line in tb.strip().splitlines():
+                print(f"::error title=GUI-Smoke::{line}")
+            return 1
 
     if args.generate:
         if not args.input or not args.excel:
