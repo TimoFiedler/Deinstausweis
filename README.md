@@ -6,6 +6,8 @@ druckfertige PDF-Dateien. Die Anwendung ist als **eine einzige Windows-EXE**
 ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
 (Runtime, Bibliotheken, Erkennungsmodelle, Schriften, Standard-Layouts).
 
+![Oberfläche](docs/images/gui.png)
+
 ![Vorderseite](docs/images/karte_vorderseite.png)
 ![Rückseite FLEX](docs/images/karte_rueckseite_flex.png)
 ![Rückseite Länderbahn](docs/images/karte_rueckseite_laenderbahn.png)
