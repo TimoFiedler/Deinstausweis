@@ -175,6 +175,16 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     style.configure("Navy.TProgressbar", background=ui.get("accent", accent),
                     troughcolor=_shade(ui.get("primary", "#172554"), 1.6),
                     bordercolor=_shade(ui.get("primary", "#172554"), 1.6))
+    # Progressbar-Stile brauchen eine eigene Layout-Kopie (ttk sucht '<orient>.<Stil>')
+    try:
+        base_h = style.layout("Horizontal.TProgressbar")
+        if base_h:
+            style.layout("Horizontal.Navy.TProgressbar", base_h)
+        base_v = style.layout("Vertical.TProgressbar")
+        if base_v:
+            style.layout("Vertical.Navy.TProgressbar", base_v)
+    except Exception:
+        pass
 
     # Schriftgrößen/-familie der benannten Schriften (wirkt auf alle Widgets)
     from tkinter import font as tkfont
