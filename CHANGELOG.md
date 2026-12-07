@@ -3,6 +3,26 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.1.0] – 2026-12-07
+
+### Neu
+
+- **Oberfläche konfigurierbar**: Farbschema der gesamten Anwendung mit den
+  Voreinstellungen *Hell* und *Dunkel* sowie individuellen Farben (Hintergrund,
+  Flächen, Akzent, Text, Eingabefelder) und Schriftgröße – alles in den
+  Einstellungen (Reiter „Oberfläche“) änderbar, mit sofortiger Vorschau und
+  automatischem Speichern; „Auf Standard zurücksetzen“ greift auch hier.
+- **Menüleiste** (Datei, Bearbeiten, Extras, Hilfe) – Layout-Konfigurator,
+  Einstellungen und Self-Test sind jetzt zusätzlich über das Menü erreichbar.
+- **Layout-Konfigurator erweitert**: Kartenfarbe (Hintergrund) und Eck-Rundung
+  der Karte sind jetzt direkt einstellbar; beim Wechsel zwischen Layouts
+  springen alle Bedienelemente korrekt auf die Werte des gewählten Layouts.
+
+### Geändert
+
+- GENERIEREN-Schaltfläche nutzt den Akzentfarbton des Schemas.
+- Self-Test um die Prüfung „UI-Einstellungen“ erweitert (jetzt 23 Prüfungen).
+
 ## [1.0.0] – 2026-12-07
 
 ### Neu

@@ -29,6 +29,7 @@ from ..profiles_io import (
 from ..settings import AppSettings
 from ..status import CSV_HEADER, build_status_rows, export_csv
 from .common import DND_AVAILABLE, enable_dnd
+from .theme import apply_theme, resolve_ui
 
 APP_TITLE = "Dienstausweis-Generator"
 
@@ -53,7 +54,9 @@ class MainWindow:
         self._build_ui()
         self._restore_paths()
         self._refresh_profile_list()
+        self._refresh_theme()
         self._poll_queues()
+        root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         add_gui_handler(QueueLogHandler(self._msg_queue))
         self.logger.info("Oberfläche gestartet.")
@@ -63,6 +66,31 @@ class MainWindow:
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
         pad = {"padx": 6, "pady": 3}
+
+        # --- Menüleiste --------------------------------------------------
+        menubar = tk.Menu(self.root)
+        menu_file = tk.Menu(menubar, tearoff=0)
+        menu_file.add_command(label="Profil importieren …", command=self._import_profile)
+        menu_file.add_command(label="Profil exportieren …", command=self._export_profile)
+        menu_file.add_separator()
+        menu_file.add_command(label="Beenden", command=self._on_close)
+        menubar.add_cascade(label="Datei", menu=menu_file)
+
+        menu_edit = tk.Menu(menubar, tearoff=0)
+        menu_edit.add_command(label="Layout-Konfigurator …", command=self._open_configurator)
+        menu_edit.add_command(label="Einstellungen …", command=self._open_settings)
+        menu_edit.add_command(label="Self-Test …", command=self._open_selftest)
+        menubar.add_cascade(label="Bearbeiten", menu=menu_edit)
+
+        menu_tools = tk.Menu(menubar, tearoff=0)
+        menu_tools.add_command(label="Status-CSV exportieren …", command=self._export_status_csv)
+        menu_tools.add_command(label="Protokoll exportieren …", command=self._export_log)
+        menubar.add_cascade(label="Extras", menu=menu_tools)
+
+        menu_help = tk.Menu(menubar, tearoff=0)
+        menu_help.add_command(label="Über …", command=self._about)
+        menubar.add_cascade(label="Hilfe", menu=menu_help)
+        self.root.configure(menu=menubar)
 
         # --- Profil-Zeile ------------------------------------------------
         top = ttk.Frame(self.root)
@@ -115,7 +143,8 @@ class MainWindow:
         # --- Aktionen ---------------------------------------------------
         action = ttk.Frame(self.root)
         action.pack(fill="x", **pad)
-        self.generate_btn = ttk.Button(action, text="GENERIEREN", command=self._generate)
+        self.generate_btn = ttk.Button(action, text="GENERIEREN", command=self._generate,
+                                       style="Accent.TButton")
         self.generate_btn.pack(side="left", padx=4)
         self.progress = ttk.Progressbar(action, length=320, mode="determinate")
         self.progress.pack(side="left", padx=8)
@@ -464,7 +493,45 @@ class MainWindow:
     def _open_settings(self) -> None:
         from .dialogs import SettingsDialog
 
-        SettingsDialog(self.root, self.settings)
+        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme)
+
+    def _refresh_theme(self) -> None:
+        """Wendet das konfigurierte Farbschema auf alle Fenster an."""
+        ui = resolve_ui(self.settings)
+        apply_theme(self.root, ui)
+        # Log-Farben je nach Helligkeit nachziehen
+        luminance = self._luminance(ui.get("background", "#f0f0f0"))
+        dark = luminance < 0.5
+        self.log_text.tag_configure("ERROR", foreground="#ff7b72" if dark else "#b00000")
+        self.log_text.tag_configure("WARNING", foreground="#e8b34b" if dark else "#b06000")
+        self.log_text.tag_configure("INFO", foreground=ui.get("text", "#000000"))
+
+    @staticmethod
+    def _luminance(color: str) -> float:
+        c = (color or "#808080").lstrip("#")
+        if len(c) == 3:
+            c = "".join(ch * 2 for ch in c)
+        try:
+            r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+        except (ValueError, IndexError):
+            return 0.5
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+
+    def _about(self) -> None:
+        messagebox.showinfo(
+            APP_TITLE,
+            f"{APP_TITLE} {__version__}\n\n"
+            "Erzeugt Dienstausweise (Vorder- und Rückseite) aus Passbildern\n"
+            "und einer Mitarbeiter.xlsx – alles konfigurierbar.\n\n"
+            "Self-Test: Bearbeiten → Self-Test … (oder --selftest)")
+
+    def _on_close(self) -> None:
+        try:
+            self._save_paths()
+            self.settings.save()
+        except Exception:
+            pass
+        self.root.destroy()
 
     def _open_selftest(self) -> None:
         from .dialogs import SelfTestDialog
@@ -553,6 +620,15 @@ def gui_smoke() -> int:
         root.withdraw()
         settings = AppSettings()
         win = MainWindow(root, settings)
+        root.update()
+
+        # Farbschema durchprobieren (Hell + Dunkel), darf keine Fehler werfen
+        from .theme import PRESETS, apply_theme, resolve_ui
+
+        ui = resolve_ui(settings)
+        apply_theme(root, {**ui, **PRESETS["dunkel"]})
+        root.update()
+        apply_theme(root, ui)
         root.update()
 
         from .configurator import LayoutConfigurator

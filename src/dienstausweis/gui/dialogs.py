@@ -10,17 +10,20 @@ from tkinter import filedialog, messagebox, ttk
 import tkinter as tk
 
 from ..settings import DEFAULTS
-from .common import LabeledEntry
+from .common import ColorButton, LabeledEntry
+from .theme import PRESETS, resolve_ui
 
-SETTINGS_TABS = ("Allgemein", "Spaltenzuordnung", "FLEX 0/1", "Abkürzungen", "Ausgabe", "Log")
+SETTINGS_TABS = ("Allgemein", "Oberfläche", "Spaltenzuordnung", "FLEX 0/1",
+                 "Abkürzungen", "Ausgabe", "Log")
 
 
 class SettingsDialog(tk.Toplevel):
     """Alle Anwendungseinstellungen – Änderungen werden automatisch gespeichert."""
 
-    def __init__(self, master, settings):
+    def __init__(self, master, settings, on_theme_change=None):
         super().__init__(master)
         self.settings = settings
+        self._theme_cb = on_theme_change
         self.title("Einstellungen")
         self.geometry("760x620")
         self.minsize(700, 560)
@@ -29,6 +32,7 @@ class SettingsDialog(tk.Toplevel):
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
         self._build_general()
+        self._build_appearance()
         self._build_columns()
         self._build_mapping("flex")
         self._build_mapping("abbr")
@@ -70,6 +74,80 @@ class SettingsDialog(tk.Toplevel):
         ttk.Label(row, text="Rückseite LÄNDERBAHN:", width=28).pack(side="left")
         ttk.Checkbutton(row, text="Abkürzungen als Klartext anzeigen",
                         variable=self.resolve_var).pack(side="left")
+
+    # --- Oberfläche (Farbschema) ---------------------------------------
+    def _build_appearance(self) -> None:
+        frame = ttk.Frame(self.notebook)
+        self.notebook.add(frame, text="  Oberfläche  ")
+        ui = resolve_ui(self.settings)
+
+        ttk.Label(frame, text="Farbschema der Anwendung – alle Farben sind einzeln "
+                              "änderbar und werden sofort angewendet.",
+                  wraplength=680).pack(anchor="w", padx=10, pady=(10, 4))
+
+        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        ttk.Label(row, text="Voreinstellung:", width=18).pack(side="left")
+        self.ui_preset_var = tk.StringVar(value=ui.get("preset", "hell"))
+        preset = ttk.Combobox(row, textvariable=self.ui_preset_var, state="readonly",
+                              width=14, values=("hell", "dunkel", "individuell"))
+        preset.pack(side="left")
+        preset.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+
+        self.ui_color_btns: dict[str, ColorButton] = {}
+        for key, label in (("background", "Hintergrund:"),
+                           ("surface", "Flächen:"),
+                           ("accent", "Akzent:"),
+                           ("text", "Text:"),
+                           ("entry_background", "Eingabefelder:")):
+            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=3)
+            ttk.Label(row, text=label, width=18).pack(side="left")
+            btn = ColorButton(row, ui.get(key, "#000000"))
+            btn.pack(side="left")
+            btn.configure(command=self._ui_preview)
+            self.ui_color_btns[key] = btn
+
+        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        ttk.Label(row, text="Schriftgröße:", width=18).pack(side="left")
+        self.ui_font_var = tk.StringVar(value=str(ui.get("font_size", 10)))
+        entry = ttk.Entry(row, textvariable=self.ui_font_var, width=6)
+        entry.pack(side="left")
+        ttk.Label(row, text="Punkt").pack(side="left", padx=4)
+        entry.bind("<FocusOut>", lambda e: self._ui_preview())
+        entry.bind("<Return>", lambda e: self._ui_preview())
+
+        ttk.Button(frame, text="Auf Schema-Hell zurücksetzen",
+                   command=self._reset_appearance).pack(anchor="w", padx=10, pady=8)
+
+    def _apply_preset(self) -> None:
+        preset = self.ui_preset_var.get()
+        if preset in PRESETS:
+            for key, value in PRESETS[preset].items():
+                if key in self.ui_color_btns:
+                    self.ui_color_btns[key].set(value)
+            self._ui_preview()
+
+    def _reset_appearance(self) -> None:
+        self.ui_preset_var.set("hell")
+        self._apply_preset()
+
+    def _collect_ui(self) -> dict:
+        ui = resolve_ui(self.settings)
+        ui["preset"] = self.ui_preset_var.get()
+        for key, btn in self.ui_color_btns.items():
+            ui[key] = btn.get()
+        try:
+            ui["font_size"] = max(7, min(24, int(float(self.ui_font_var.get().replace(",", ".")))))
+        except ValueError:
+            pass
+        return ui
+
+    def _ui_preview(self) -> None:
+        """Wendet die UI-Farben sofort an (Vorschau) und speichert sie."""
+        ui = self._collect_ui()
+        self.settings.data["ui"] = ui
+        self.settings.save()
+        if self._theme_cb:
+            self._theme_cb()
 
     # --- Spaltenzuordnung ----------------------------------------------
     def _build_columns(self) -> None:
@@ -251,6 +329,7 @@ class SettingsDialog(tk.Toplevel):
     # --- Übernehmen / Zurücksetzen --------------------------------------
     def _apply(self) -> None:
         s = self.settings
+        s.data["ui"] = self._collect_ui()
         s.data["sort_order"] = self.sort_var.get()
         try:
             s.data["matching_threshold"] = float(self.threshold_var.get().replace(",", "."))
@@ -304,6 +383,8 @@ class SettingsDialog(tk.Toplevel):
                                "Wirklich alle Einstellungen auf Standard zurücksetzen?",
                                parent=self):
             self.settings.reset_to_defaults()
+            if self._theme_cb:
+                self._theme_cb()
             self.close()
 
     def close(self) -> None:

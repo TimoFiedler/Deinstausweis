@@ -33,6 +33,8 @@ ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
 - **Layout-Konfigurator** – grafisch mit Live-Vorschau; Elemente per Drag & Drop und
   exakt per mm/px-Eingabe; pro Element Position, Größe, Abstände, Ausrichtung,
   Schriftart/-größe/-farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit.
+- **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/individuelle Farben für
+  Hintergrund, Akzent, Text, Eingabefelder) und Schriftgröße, mit sofortiger Vorschau.
 - **Alles konfigurierbar** – Texte, Spaltenzuordnungen, 0/1 → Tätigkeit, Abkürzung →
   Klartext, Ausgabeoptionen. Einstellungen werden automatisch gespeichert, „auf Standard
   zurücksetzen“ ist jederzeit möglich.

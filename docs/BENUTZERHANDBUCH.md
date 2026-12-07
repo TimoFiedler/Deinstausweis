@@ -66,6 +66,8 @@ Layouts können einzeln exportiert/importiert werden
   | Sichtbar | Element ein-/ausblenden |
 
 - **Änderungen werden automatisch gespeichert** (in der Profil-JSON).
+- **Kartenfläche und Rundung**: Farbe der Karte (Hintergrund) und Eck-Rundung
+  lassen sich direkt über „Kartenfläche“ und „Rundung“ einstellen.
 
 ### Foto-Fenster
 
@@ -201,3 +203,18 @@ Test) und wird als `data\selftest_report.txt` gespeichert.
 - Für verschiedene Ausweise einfach mehrere Profile mit eigenen Layouts anlegen.
 - Fotos in HEIC (iPhone) können direkt verwendet werden; die Orientierung aus
   den EXIF-Daten wird automatisch berücksichtigt.
+
+## 10. Die Oberfläche anpassen (Farben & Schrift)
+
+Unter **Einstellungen → Oberfläche** lässt sich das Erscheinungsbild der
+gesamten Anwendung gestalten:
+
+- **Voreinstellungen**: *Hell*, *Dunkel* oder *Individuell*.
+- **Einzelfarben**: Hintergrund, Flächen, Akzent (hervorgehobene Bedienelemente),
+  Text und Eingabefelder – jeweils über den Farbwähler.
+- **Schriftgröße**: 7–24 Punkt für alle Bedienelemente.
+
+Jede Änderung wirkt **sofort in allen Fenstern** (Hauptfenster,
+Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Reiter
+„Oberfläche“ bietet zusätzlich „Auf Schema-Hell zurücksetzen“, und der globale
+Knopf „Auf Standard zurücksetzen“ stellt auch die Farben zurück.

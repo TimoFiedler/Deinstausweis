@@ -66,6 +66,14 @@ class LayoutConfigurator(tk.Toplevel):
         self._redraw()
         self.protocol("WM_DELETE_WINDOW", self.close)
 
+        # Farbschema der Oberfläche übernehmen
+        try:
+            from .theme import apply_theme
+
+            apply_theme(self, settings=settings)
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------
     # Aufbau
     # ------------------------------------------------------------------
@@ -117,6 +125,17 @@ class LayoutConfigurator(tk.Toplevel):
         for entry in (self.card_w, self.card_h):
             entry.entry.bind("<Return>", lambda e: self._apply_card_size())
             entry.entry.bind("<FocusOut>", lambda e: self._apply_card_size())
+
+        ttk.Label(opts, text=" Kartenfläche:").pack(side="left")
+        self.card_bg_btn = ColorButton(opts, self.layout.card.get("background", "#ffffff"),
+                                       command=self._apply_card_look)
+        self.card_bg_btn.pack(side="left", padx=2)
+        ttk.Label(opts, text="Rundung:").pack(side="left")
+        self.card_radius_var = tk.StringVar(
+            value=f"{float(self.layout.card.get('corner_radius_mm', 0.0)):.1f}")
+        ttk.Entry(opts, textvariable=self.card_radius_var, width=5).pack(side="left")
+        ttk.Label(opts, text="mm").pack(side="left")
+        self.card_radius_var.trace_add("write", lambda *_a: self._apply_card_look())
 
         ttk.Label(opts, text="  Augenhöhe:").pack(side="left")
         self.eye_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('eye_height_ratio', 0.42)) * 100:.0f}")
@@ -536,6 +555,29 @@ class LayoutConfigurator(tk.Toplevel):
         self.layout.card["height_mm"] = self.card_h.get_float(53.98)
         self._redraw()
 
+    def _apply_card_look(self) -> None:
+        """Kartenfarbe und Eck-Rundung übernehmen."""
+        self.layout.card["background"] = self.card_bg_btn.get() or "#ffffff"
+        try:
+            self.layout.card["corner_radius_mm"] = float(
+                self.card_radius_var.get().replace(",", "."))
+        except ValueError:
+            pass
+        self._redraw()
+
+    def _sync_card_widgets(self) -> None:
+        """Bedienelemente an das aktuelle Layout angleichen (z. B. Layout-Wechsel)."""
+        self.name_var.set(self.layout.name)
+        self.card_w.set(self.layout.card.get("width_mm", 85.6))
+        self.card_h.set(self.layout.card.get("height_mm", 53.98))
+        self.card_bg_btn.set(self.layout.card.get("background", "#ffffff"))
+        self.card_radius_var.set(f"{float(self.layout.card.get('corner_radius_mm', 0.0)):.1f}")
+        pw = self.layout.photo_window or {}
+        self.eye_var.set(f"{float(pw.get('eye_height_ratio', 0.42)) * 100:.0f}")
+        self.head_var.set(f"{float(pw.get('head_margin_mm', 3.0)):.1f}")
+        self.fill_var.set(f"{float(pw.get('face_fill_ratio', 0.7)) * 100:.0f}")
+        self.back_format_var.set(self.layout.back_format)
+
     def _apply_preset(self) -> None:
         size = CARD_PRESETS.get(self.preset_var.get())
         if size:
@@ -574,7 +616,7 @@ class LayoutConfigurator(tk.Toplevel):
         self.profile.layouts.append(layout)
         self.profile.active_layout_id = layout.id
         self.layout = layout
-        self.name_var.set(layout.name)
+        self._sync_card_widgets()
         self.selected = None
         self._refresh_element_list()
         self._redraw()
@@ -587,7 +629,7 @@ class LayoutConfigurator(tk.Toplevel):
         self.profile.layouts.append(copy)
         self.profile.active_layout_id = copy.id
         self.layout = copy
-        self.name_var.set(copy.name)
+        self._sync_card_widgets()
         self._redraw()
 
     def _del_layout(self) -> None:
@@ -600,7 +642,7 @@ class LayoutConfigurator(tk.Toplevel):
             self.profile.layouts.remove(self.layout)
             self.layout = self.profile.active_layout()
             self.profile.active_layout_id = self.layout.id
-            self.name_var.set(self.layout.name)
+            self._sync_card_widgets()
             self._redraw()
 
     def _import_layout(self) -> None:
@@ -618,7 +660,7 @@ class LayoutConfigurator(tk.Toplevel):
         self.profile.layouts.append(layout)
         self.profile.active_layout_id = layout.id
         self.layout = layout
-        self.name_var.set(layout.name)
+        self._sync_card_widgets()
         self._redraw()
 
     def _export_layout(self) -> None:

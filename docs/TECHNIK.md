@@ -38,7 +38,8 @@ Deinstausweis/
 │   ├── selftest.py               # Testdaten + 22 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
-│       ├── app.py                # Hauptfenster
+│       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
+│       ├── app.py                # Hauptfenster (mit Menüleiste)
 │       ├── configurator.py       # Layout-Konfigurator
 │       └── dialogs.py            # Einstellungen, Self-Test
 └── .github/workflows/build-windows.yml   # Windows-Build + Self-Test der EXE
@@ -134,6 +135,16 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
     "single_files": false,
     "combined_pdf": false,
     "auto_status_csv": true
+  },
+  "ui": {
+    "preset": "hell",
+    "font_size": 10,
+    "background": "#f0f0f0",
+    "surface": "#ffffff",
+    "accent": "#1f4e79",
+    "text": "#1a1a1a",
+    "muted": "#606060",
+    "entry_background": "#ffffff"
   }
 }
 ```
@@ -238,10 +249,11 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-22 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
-Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formale,
+23 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
-Einstellungen (Autosave/Reset), Rendering Vorder/Rückseite, Statusliste,
+Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),
+Rendering Vorder/Rückseite, Statusliste,
 CSV-Export, Front.pdf/Back.pdf (gleiche Seitenzahl + Reihenfolge),
 Einzel-/Kombi-PDF, Duplex-Option, Logging.
 

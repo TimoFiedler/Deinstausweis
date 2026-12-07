@@ -452,6 +452,25 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     check("Einstellungen (autosave, Reset auf Standard)", t_settings)
 
+    def t_ui_settings():
+        from .gui.theme import PRESETS, resolve_ui
+
+        s = _make_settings(workdir / "settings_ui.json")
+        ui = resolve_ui(s)
+        for key in ("background", "surface", "accent", "text", "entry_background"):
+            if key not in ui:
+                raise AssertionError(f"UI-Farbe '{key}' fehlt")
+        s.data["ui"] = {**ui, **PRESETS["dunkel"], "font_size": 12}
+        s.save()
+        ui2 = resolve_ui(_make_settings(workdir / "settings_ui.json"))
+        if ui2["background"] != PRESETS["dunkel"]["background"] or ui2["font_size"] != 12:
+            raise AssertionError(f"UI-Einstellungen nicht gespeichert: {ui2}")
+        if PRESETS["hell"]["accent"] != "#1f4e79":
+            raise AssertionError("Schema 'hell' fehlerhaft")
+        return "Farbschema (hell/dunkel/individuell) speicherbar"
+
+    check("UI-Einstellungen (Farben, Schriftgröße, Schemata)", t_ui_settings)
+
     # ---- Rendering ---------------------------------------------------
     def t_render():
         profile = create_default_profile("Render")

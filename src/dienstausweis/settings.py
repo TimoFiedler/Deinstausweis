@@ -86,6 +86,17 @@ DEFAULTS: dict[str, Any] = {
     "flex_labels": DEFAULT_FLEX_LABELS,
     "abbr_labels": DEFAULT_ABBR_LABELS,
     "output": DEFAULT_OUTPUT,
+    # Farbschema der Oberfläche (hell/dunkel/individuell, alles einzeln änderbar)
+    "ui": {
+        "preset": "hell",
+        "font_size": 10,
+        "background": "#f0f0f0",
+        "surface": "#ffffff",
+        "accent": "#1f4e79",
+        "text": "#1a1a1a",
+        "muted": "#606060",
+        "entry_background": "#ffffff",
+    },
 }
 
 
@@ -160,3 +171,7 @@ class AppSettings:
     @property
     def abbr_labels(self) -> dict[str, str]:
         return self.data.setdefault("abbr_labels", copy.deepcopy(DEFAULT_ABBR_LABELS))
+
+    @property
+    def ui(self) -> dict:
+        return self.data.setdefault("ui", copy.deepcopy(DEFAULTS["ui"]))
