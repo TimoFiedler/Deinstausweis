@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Build-Artefakte (die EXE wird als Release-Asset veröffentlicht, NICHT eingecheckt)
+build/dist/
+dist/
+build/*.toc
+build/*.pkg
+build/*.pyz
+*.spec.bak
+
+# Laufzeitdaten der Anwendung (Einstellungen, Profile, Logs, Ausgaben)
+data/
+logs/
+output/
+_selftest/
+
+# Betriebssystem
+Thumbs.db
+desktop.ini
+.DS_Store
