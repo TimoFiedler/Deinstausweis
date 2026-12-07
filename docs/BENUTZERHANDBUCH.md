@@ -1,0 +1,203 @@
+# Benutzerhandbuch – Dienstausweis-Generator
+
+## 1. Grundidee
+
+Der Generator verbindet drei Dinge:
+
+1. **Passbilder** aus einem Ordner (Dateiname = Person),
+2. **Stammdaten** aus einer `Mitarbeiter.xlsx` (Name, Zugehörigkeit, Tätigkeiten),
+3. ein **Layout** (Kartengröße, Position von Foto/Text/Linien, Schriften).
+
+Daraus entstehen pro Person zwei Kartenseiten (Vorder- und Rückseite), die als
+`Front.pdf` und `Back.pdf` druckfertig aufgebaut werden.
+
+## 2. Profile und Layouts
+
+### Profile
+
+Ein **Profil** ist ein benanntes Bündel von Einstellungen und Layouts – z. B.
+„Werk Berlin“ und „Werk München“ mit unterschiedlichen Logos und Texten.
+
+- **Neu / Duplizieren / Löschen** – Schaltflächen im Hauptfenster.
+- **Importieren / Exportieren** – Profile werden als JSON-Datei gespeichert und
+  können auf andere Rechner mitgenommen werden.
+- Jedes Profil kann **mehrere Layouts** speichern; das aktive Layout bestimmt
+  das Aussehen des Ausweises.
+
+Alle Daten liegen als JSON im Ordner `data\profiles` **neben der EXE** – die
+Anwendung ist damit vollständig portabel (z. B. vom USB-Stick).
+
+### Layouts
+
+Ein Layout besteht immer aus **Vorder- und Rückseite** plus:
+
+- **Kartengröße**: frei wählbar (Breite/Höhe in mm), Vorlage **CR80**
+  (85,6 × 53,98 mm), A4, A6, DIN lang oder eigene Maße.
+- **Foto-Fenster**: *Augenhöhe* (Anteil der Foto-Höhe, Standard 42 %),
+  *Kopfabstand* (Abstand Oberkante Kopf bis Oberkante Foto) und
+  *Gesichtshöhe* (wie stark das Gesicht das Foto füllt).
+
+Layouts können einzeln exportiert/importiert werden
+(„Layout exportieren …“ im Konfigurator).
+
+## 3. Layout-Konfigurator
+
+Öffnen über **„Layout-Konfigurator …“** im Hauptfenster.
+
+- **Vorschau**: Vorder- und Rückseite werden live gerendert. Elemente lassen sich
+  mit der **Maus verschieben** (Drag & Drop).
+- **Elementliste**: hinzufügen (Text, Feld aus Excel, Bild, Foto-Fenster,
+  Rechteck, Ellipse, Linie), duplizieren, entfernen, Reihenfolge ändern
+  (↑/↓ = Zeichenreihenfolge/hintereinander).
+- **Eigenschaften** (rechts, exakte Eingabe in mm; Pixel-Werte bei 300 dpi):
+
+  | Eigenschaft | Bedeutung |
+  |---|---|
+  | X / Y | Position der linken oberen Ecke (mm) |
+  | Breite / Höhe | Größe des Elements (mm) |
+  | Text / Feld | Inhalt – bei Feldern z. B. `name`, `zugehoerigkeit`, `flex_items`, `kuerzel_klartext`, `extras.<Spaltenname>` |
+  | Schriftart / -größe / -schnitt | inkl. fett/kursiv |
+  | Textfarbe | Farbauswahl |
+  | Ausrichtung / Vertikal | links/mitte/rechts, oben/mitte/unten |
+  | Zeilenumbruch | aktiv/deaktiviert, plus Zeilenabstand und Innenabstand |
+  | Füllfarbe | optional („ohne“ = transparent) |
+  | Rahmenfarbe / -stärke | optional |
+  | Rundung | abgerundete Ecken (mm) |
+  | Sichtbar | Element ein-/ausblenden |
+
+- **Änderungen werden automatisch gespeichert** (in der Profil-JSON).
+
+### Foto-Fenster
+
+Das Element „Foto-Fenster“ legt fest, wo das Passbild erscheint. Der automatische
+Zuschnitt richtet sich nach:
+
+- **Augenhöhe** (z. B. 42 %): die Augenlinie landet exakt auf dieser Höhe.
+- **Kopfabstand** (z. B. 3 mm): Abstand zwischen Oberkante Kopf und Foto.
+- **Gesichtshöhe** (z. B. 70 %): Anteil der Gesichtshöhe an der Foto-Höhe.
+
+Klappt die Augenerkennung nicht (starke Brille, Profil, kein Gesicht), wird ein
+sauberer Mittelschnitt erzeugt und die Person in der Statusübersicht mit
+**„prüfen“** markiert.
+
+## 4. Mitarbeiter.xlsx – die zwei Formate
+
+Die Arbeitsmappe kann ein oder mehrere Blätter enthalten. **Pro Blatt** wird das
+Format automatisch erkannt:
+
+### FLEX (0/1-Spalten)
+
+| Nachname | Vorname | Zugehörigkeit | Personalnummer | Kraftfahrer | Schaffner | Service |
+|---|---|---|---|---|---|---|
+| Müller | Anna | Verkehr | P1001 | 1 | 0 | 1 |
+
+- Jede Aktivitäts-Spalte enthält **1** (trifft zu) oder **0**.
+- Für jede Spalte mit `1` erscheint der **Anzeigetext** auf der Rückseite.
+- Der Anzeigetext ist konfigurierbar: Einstellungen → **FLEX 0/1**
+  (Spaltenname → Anzeigetext; leer lassen = Spaltenname selbst).
+
+### LÄNDERBAHN (Abkürzungen)
+
+| Nachname | Vorname | Zugehörigkeit | Personalnummer | Berechtigung | Weitere |
+|---|---|---|---|---|---|
+| Müller | Anna | Verkehr | P1001 | KF | DL SL |
+
+- In den Zellen stehen **Abkürzungen** – einzeln (`KF`) oder kombiniert
+  (`DL SL`, auch `;`, `,`, `/`, `+` möglich).
+- Die Auflösung in Klartext ist konfigurierbar: Einstellungen → **Abkürzungen**
+  (z. B. `KF` → „Kraftfahrer“). Über „Rückseite LÄNDERBAHN“ lässt sich
+  einstellen, ob Klartext oder Roh-Kürzel angezeigt werden.
+
+### Spaltennamen (tolerant)
+
+Erkannt werden u. a.: `Nachname`, `Name`, `Familienname`, `Vorname`,
+`Zugehörigkeit`, `Bereich`, `Abteilung`, `Einsatzort`, `Personalnummer`,
+`Pers.-Nr.`, `ID` – unabhängig von Groß/Klein, Umlauten, Leerzeichen und
+Unterstrichen. Die Listen sind unter **Einstellungen → Spaltenzuordnung**
+frei erweiterbar.
+
+Werden die Spalten nicht erkannt, gilt: Spalte 1 = Nachname, Spalte 2 = Vorname,
+Spalte 3 = Zugehörigkeit (mit Warnung im Protokoll).
+
+## 5. Fotos und Dateinamen
+
+- **Formate**: JPG, JPEG, PNG, BMP, WEBP, TIFF, HEIC/HEIF.
+- **Benennung**: Nachname und Vorname in irgendeiner Schreibweise, z. B.
+  `Müller_Anna.jpg`, `mueller anna.png`, `ANNA-MÜLLER.webp`, `Weiss_Lars.heic`.
+- Der Ordner wird (konfigurierbar) auch in Unterordnern durchsucht.
+- Mehrere Fotos für eine Person: es gewinnt der beste Treffer (Warnung im Log).
+- Fotos ohne Excel-Eintrag erscheinen in der Statusübersicht als
+  „Foto ohne Eintrag“.
+- Personen ohne Foto erhalten trotzdem eine Karte (ohne Bild) und erscheinen als
+  „kein Foto“.
+
+## 6. PDF-Ausgabe
+
+Standardmäßig entstehen zwei Dateien:
+
+- **Front.pdf** – alle Vorderseiten,
+- **Back.pdf** – alle Rückseiten.
+
+**Reihenfolge und Seitenzahl sind in beiden identisch** – beide PDFs blattweise
+zusammen einlegen ergibt den fertigen Duplex-Druck.
+
+Konfigurierbar unter **Einstellungen → Ausgabe**:
+
+| Option | Beispiele |
+|---|---|
+| Seitenformat | A4, A5, A6, Kartengröße, eigenes Format (mm) |
+| Karten pro Seite | automatisch einpassen oder feste Spalten/Zeilen |
+| Rand / Abstand | mm |
+| Schnittmarken | an/aus, Länge in mm |
+| DPI | 150–600 (Standard 300) |
+| Dateinamen | Front.pdf, Back.pdf, Kombiniert.pdf, Status.csv |
+| Zielordner | abweichend vom Hauptfenster |
+| Einzeldateien | pro Person PDF oder PNG |
+| Kombiniertes PDF | Vorder/Hinten abwechselnd |
+| Duplexdruck | Rückseite spiegeln (Kante lang) oder drehen (Kante kurz) |
+
+## 7. Statusübersicht und Log
+
+### Statusübersicht
+
+Tabelle im Hauptfenster (Reiter „Statusübersicht“):
+
+- **Foto ja/nein**, **Augen erkannt / prüfen / -**, Bemerkung,
+- **Orphans**: Fotos ohne Eintrag in der Mitarbeiter.xlsx,
+- **CSV exportieren …** (Semikolon, UTF-8 – öffnet sauber in Excel).
+
+### Protokoll
+
+Reiter „Protokoll“ zeigt alle Meldungen mit Zeitstempel und Stufe
+(INFO/WARNING/ERROR). Zusätzlich wird `data\logs\dienstausweis.log` geschrieben
+(automatische Rotation, mehrere Sicherungen). **Protokoll exportieren …**
+speichert eine Kopie.
+
+Pro Lauf werden protokolliert: Profil/Layout, verarbeitete Personen,
+Foto gefunden/nicht gefunden, Augenerkennung ok/fehlgeschlagen, Warnungen,
+Fehler und die Self-Test-Ergebnisse.
+
+## 8. Self-Test
+
+Startbar über **„Self-Test …“** oder die Kommandozeile:
+
+```
+Dienstausweis-Generator.exe --selftest
+```
+
+Der Self-Test erzeugt Testdaten (Fotos in allen Formaten inkl. HEIC, eine
+Mitarbeiter.xlsx mit beiden Blättern, ein Beispielprofil) und prüft die gesamte
+Kette: Einlesen, Augenerkennung, Zuschnitt, Excel-Parsing (0/1 und
+Abkürzungen), Ausweis vorne/hinten, Statusliste, CSV-Export,
+Layout speichern/laden, Front.pdf/Back.pdf (gleiche Seitenzahl und Reihenfolge)
+und das Logging. Das Ergebnis erscheint als Bericht (bestanden/fehlgeschlagen je
+Test) und wird als `data\selftest_report.txt` gespeichert.
+
+## 9. Tipps
+
+- **Einstellungen** werden automatisch gespeichert – auch nach einem Absturz
+  bleibt alles erhalten. „Auf Standard zurücksetzen“ setzt alles zurück.
+- Die zuletzt verwendeten Pfade und das Profil werden gemerkt.
+- Für verschiedene Ausweise einfach mehrere Profile mit eigenen Layouts anlegen.
+- Fotos in HEIC (iPhone) können direkt verwendet werden; die Orientierung aus
+  den EXIF-Daten wird automatisch berücksichtigt.
