@@ -74,17 +74,18 @@ class Card(tk.Frame):
         self._canvas.redraw_card = self._redraw
         self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
 
+        # Inhalt liegt gepackt in der Karte (bestimmt die Höhe) und bleibt
+        # innerhalb der Rundung, damit die Ecken frei bleiben.
         self.body = tk.Frame(self, bg=ui["surface"])
         self.body.ui_key = "surface"
+        self.body.pack(fill="both", expand=True,
+                       padx=max(4, self._radius), pady=max(4, self._radius))
 
         self._bg_ref = None
         self.bind("<Configure>", self._on_configure, add=True)
         self._on_configure()
 
     def _on_configure(self, _event=None) -> None:
-        w = max(16, self.winfo_width())
-        h = max(16, self.winfo_height())
-        self.body.place(x=2, y=2, width=max(0, w - 4), height=max(0, h - 4))
         self._redraw(self._theme_mod.CURRENT_UI)
 
     def _redraw(self, ui: dict | None = None) -> None:
