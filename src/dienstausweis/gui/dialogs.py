@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import threading
+import tkinter as tk
 import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-import tkinter as tk
-
-from ..settings import DEFAULTS
-from .common import ColorButton, LabeledEntry
+from .common import ColorButton
 from .theme import PRESETS, resolve_ui
 
 SETTINGS_TABS = ("Allgemein", "Oberfläche", "Spaltenzuordnung", "FLEX 0/1",
@@ -53,24 +51,28 @@ class SettingsDialog(tk.Toplevel):
         self.notebook.add(frame, text="  Allgemein  ")
 
         self.sort_var = tk.StringVar(value=self.settings.get("sort_order", "name"))
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=4)
         ttk.Label(row, text="Reihenfolge der Personen:", width=28).pack(side="left")
         ttk.Combobox(row, textvariable=self.sort_var, state="readonly", width=16,
                      values=("name", "excel", "dateiname")).pack(side="left")
 
         self.threshold_var = tk.StringVar(value=str(self.settings.get("matching_threshold", 0.62)))
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=4)
         ttk.Label(row, text="Zuordnungsschwelle (0..1):", width=28).pack(side="left")
         ttk.Entry(row, textvariable=self.threshold_var, width=8).pack(side="left")
 
         self.recursive_var = tk.BooleanVar(value=bool(self.settings.get("scan_recursive", True)))
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=4)
         ttk.Label(row, text="Foto-Ordner:", width=28).pack(side="left")
         ttk.Checkbutton(row, text="Unterordner mit durchsuchen",
                         variable=self.recursive_var).pack(side="left")
 
         self.resolve_var = tk.BooleanVar(value=bool(self.settings.get("resolve_abbreviations", True)))
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=4)
         ttk.Label(row, text="Rückseite LÄNDERBAHN:", width=28).pack(side="left")
         ttk.Checkbutton(row, text="Abkürzungen als Klartext anzeigen",
                         variable=self.resolve_var).pack(side="left")
@@ -85,7 +87,8 @@ class SettingsDialog(tk.Toplevel):
                               "änderbar und werden sofort angewendet.",
                   wraplength=680).pack(anchor="w", padx=10, pady=(10, 4))
 
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=4)
         ttk.Label(row, text="Voreinstellung:", width=18).pack(side="left")
         self.ui_preset_var = tk.StringVar(value=ui.get("preset", "hell"))
         preset = ttk.Combobox(row, textvariable=self.ui_preset_var, state="readonly",
@@ -103,14 +106,16 @@ class SettingsDialog(tk.Toplevel):
                            ("entry_background", "Eingabefelder:"),
                            ("border", "Rahmen:"),
                            ("console_bg", "Konsole:")):
-            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+            row = ttk.Frame(frame)
+            row.pack(fill="x", padx=10, pady=2)
             ttk.Label(row, text=label, width=22).pack(side="left")
             btn = ColorButton(row, ui.get(key, "#000000"))
             btn.pack(side="left")
             btn.configure(command=self._ui_preview)
             self.ui_color_btns[key] = btn
 
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=4)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=4)
         ttk.Label(row, text="Schriftgröße:", width=18).pack(side="left")
         self.ui_font_var = tk.StringVar(value=str(ui.get("font_size", 10)))
         entry = ttk.Entry(row, textvariable=self.ui_font_var, width=6)
@@ -164,7 +169,8 @@ class SettingsDialog(tk.Toplevel):
         for key, label in (("nachname", "Nachname"), ("vorname", "Vorname"),
                            ("zugehoerigkeit", "Zugehörigkeit"),
                            ("personalnummer", "Personalnummer")):
-            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=3)
+            row = ttk.Frame(frame)
+            row.pack(fill="x", padx=10, pady=3)
             ttk.Label(row, text=f"{label}:", width=18).pack(side="left")
             var = tk.StringVar(value=", ".join(self.settings.column_synonyms.get(key, [])))
             self.col_vars[key] = var
@@ -251,14 +257,16 @@ class SettingsDialog(tk.Toplevel):
         self.out_checks: dict[str, tk.BooleanVar] = {}
 
         def entry_row(label: str, key: str, width: int = 12) -> None:
-            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+            row = ttk.Frame(frame)
+            row.pack(fill="x", padx=10, pady=2)
             ttk.Label(row, text=label, width=30).pack(side="left")
             var = tk.StringVar(value=str(out.get(key, "")))
             self.out_vars[key] = var
             ttk.Entry(row, textvariable=var, width=width).pack(side="left")
 
         def check_row(label: str, key: str) -> None:
-            row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+            row = ttk.Frame(frame)
+            row.pack(fill="x", padx=10, pady=2)
             ttk.Label(row, text=label, width=30).pack(side="left")
             var = tk.BooleanVar(value=bool(out.get(key, False)))
             self.out_checks[key] = var
@@ -269,7 +277,8 @@ class SettingsDialog(tk.Toplevel):
         entry_row("Dateiname kombiniertes PDF:", "combined_filename", 22)
         entry_row("Dateiname Status-CSV:", "status_filename", 22)
 
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=2)
         ttk.Label(row, text="Seitenformat:", width=30).pack(side="left")
         self.page_format_var = tk.StringVar(value=str(out.get("page_format", "A4")))
         ttk.Combobox(row, textvariable=self.page_format_var, state="readonly", width=10,
@@ -290,14 +299,16 @@ class SettingsDialog(tk.Toplevel):
         check_row("Schnittmarken:", "crop_marks")
         entry_row("Länge Schnittmarken (mm):", "crop_marks_len_mm", 6)
 
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=2)
         ttk.Label(row, text="Rückseite für Duplexdruck:", width=30).pack(side="left")
         self.mirror_var = tk.StringVar(value=str(out.get("mirror_back", "none")))
         ttk.Combobox(row, textvariable=self.mirror_var, state="readonly", width=16,
                      values=("none", "long_edge", "short_edge")).pack(side="left")
 
         check_row("Einzeldateien pro Person:", "single_files")
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=2)
         ttk.Label(row, text="Format Einzeldateien:", width=30).pack(side="left")
         self.single_format_var = tk.StringVar(value=str(out.get("single_format", "pdf")))
         ttk.Combobox(row, textvariable=self.single_format_var, state="readonly", width=8,
@@ -305,7 +316,8 @@ class SettingsDialog(tk.Toplevel):
         check_row("Kombiniertes PDF (vorne/hinten):", "combined_pdf")
         check_row("Status-CSV automatisch schreiben:", "auto_status_csv")
 
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=2)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=2)
         ttk.Label(row, text="Zielordner (leer = Hauptfenster):", width=30).pack(side="left")
         self.target_dir_var = tk.StringVar(value=str(out.get("target_dir", "")))
         ttk.Entry(row, textvariable=self.target_dir_var).pack(side="left", fill="x", expand=True)
@@ -321,7 +333,8 @@ class SettingsDialog(tk.Toplevel):
     def _build_log(self) -> None:
         frame = ttk.Frame(self.notebook)
         self.notebook.add(frame, text="  Log  ")
-        row = ttk.Frame(frame); row.pack(fill="x", padx=10, pady=10)
+        row = ttk.Frame(frame)
+        row.pack(fill="x", padx=10, pady=10)
         ttk.Label(row, text="Logstufe:", width=18).pack(side="left")
         self.log_level_var = tk.StringVar(value=str(self.settings.get("log_level", "INFO")))
         ttk.Combobox(row, textvariable=self.log_level_var, state="readonly", width=12,

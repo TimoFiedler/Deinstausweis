@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import json
 import re
-import time
 import uuid
 from pathlib import Path
 
 from . import paths
 from .models import CardLayout, LayoutElement, Profile
-
 
 # ---------------------------------------------------------------------------
 # Standard-Layout (CR80) – Grundlage für neue Profile

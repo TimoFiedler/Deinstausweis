@@ -7,11 +7,11 @@ Mitarbeiter.xlsx + Foto-Ordner -> Personen -> Zuschnitt -> Karten (vorne/hinten)
 from __future__ import annotations
 
 import logging
-import math
 import time
 from pathlib import Path
 
-from . import matching, pdfout, status as status_mod
+from . import matching, pdfout
+from . import status as status_mod
 from .excel_parser import parse_workbook
 from .models import CardLayout, GenerationResult, Person, PersonRecord
 from .photo import process_photo
@@ -193,19 +193,19 @@ def run_generation(
         # Einzeldateien pro Person
         if out_cfg.get("single_files"):
             fmt = str(out_cfg.get("single_format", "pdf")).lower()
-            for rec, fimg, bimg in zip(result.records, front_images, back_images):
+            for rec, fimg, bimg in zip(result.records, front_images, back_images, strict=True):
                 for side, img in (("front", fimg), ("back", bimg)):
                     name = pdfout.single_file_name(rec.person, side, fmt)
-                    path = target_dir / name
+                    single_path = target_dir / name
                     if fmt == "png":
-                        img.save(str(path), "PNG")
+                        img.save(str(single_path), "PNG")
                     else:
-                        pdfout.save_pdf([img], path, dpi)
+                        pdfout.save_pdf([img], single_path, dpi)
                     if side == "front":
-                        rec.front_path = str(path)
+                        rec.front_path = str(single_path)
                     else:
-                        rec.back_path = str(path)
-                    result.output_files.append(str(path))
+                        rec.back_path = str(single_path)
+                    result.output_files.append(str(single_path))
             log.info("%d Einzeldateien erzeugt.", 2 * len(result.records))
 
     # --- 6) Status ----------------------------------------------------

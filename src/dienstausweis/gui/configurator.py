@@ -13,15 +13,14 @@
 
 from __future__ import annotations
 
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-import tkinter as tk
-
-from ..models import CardLayout, DYNAMIC_FIELDS, LayoutElement, Person
+from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
 from ..rendering import available_font_families, render_side
-from .common import ColorButton, LabeledEntry, enable_dnd, mm_to_px_str
+from .common import ColorButton, LabeledEntry, mm_to_px_str
 
 CARD_PRESETS = {
     "CR80 (85,6 x 53,98 mm)": (85.6, 53.98),
@@ -391,15 +390,21 @@ class LayoutConfigurator(tk.Toplevel):
         if e is None:
             return
         self.props["type_label"].configure(text=ELEMENT_LABELS.get(e.type, e.type))
-        self.props["x"].delete(0, "end"); self.props["x"].insert(0, f"{e.x_mm:.1f}")
-        self.props["y"].delete(0, "end"); self.props["y"].insert(0, f"{e.y_mm:.1f}")
-        self.props["w"].delete(0, "end"); self.props["w"].insert(0, f"{e.w_mm:.1f}")
-        self.props["h"].delete(0, "end"); self.props["h"].insert(0, f"{e.h_mm:.1f}")
+        self.props["x"].delete(0, "end")
+        self.props["x"].insert(0, f"{e.x_mm:.1f}")
+        self.props["y"].delete(0, "end")
+        self.props["y"].insert(0, f"{e.y_mm:.1f}")
+        self.props["w"].delete(0, "end")
+        self.props["w"].insert(0, f"{e.w_mm:.1f}")
+        self.props["h"].delete(0, "end")
+        self.props["h"].insert(0, f"{e.h_mm:.1f}")
         self.px_label.configure(
             text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
-        self.props["text"].delete(0, "end"); self.props["text"].insert(0, e.text)
+        self.props["text"].delete(0, "end")
+        self.props["text"].insert(0, e.text)
         self.props["field"].set(e.field)
-        self.props["src"].delete(0, "end"); self.props["src"].insert(0, e.src)
+        self.props["src"].delete(0, "end")
+        self.props["src"].insert(0, e.src)
         self.props["font_family"].set(e.font_family)
         self.props["font_size_pt"].delete(0, "end")
         self.props["font_size_pt"].insert(0, f"{e.font_size_pt:.1f}")

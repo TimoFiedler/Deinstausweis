@@ -55,6 +55,12 @@ def _is_boolish(value) -> bool:
     return v in _TRUTHY or v in _FALSY
 
 
+def _row_value(row: tuple, cols: dict[str, int], key: str) -> str:
+    """Zellwert einer Personenspalte; fehlende Spalten liefern "" (kein KeyError)."""
+    idx = cols.get(key)
+    return _cell_str(row[idx]) if idx is not None and idx < len(row) else ""
+
+
 @dataclass
 class SheetData:
     """Ein gelesenes Blatt mit erkanntem Format und aufbereiteten Personen."""
@@ -207,20 +213,16 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
 
             persons: list[Person] = []
             for row_no, row in enumerate(data_rows, start=header_idx + 2):
-                def get(key: str) -> str:
-                    # Fehlende optionale Spalten liefern "" (kein KeyError)
-                    idx = person_cols_map.get(key)
-                    return _cell_str(row[idx]) if idx is not None and idx < len(row) else ""
-                nachname = get("nachname")
-                vorname = get("vorname")
+                nachname = _row_value(row, person_cols_map, "nachname")
+                vorname = _row_value(row, person_cols_map, "vorname")
                 if not nachname and not vorname:
                     continue
 
                 person = Person(
                     nachname=nachname,
                     vorname=vorname,
-                    zugehoerigkeit=get("zugehoerigkeit"),
-                    personalnummer=get("personalnummer"),
+                    zugehoerigkeit=_row_value(row, person_cols_map, "zugehoerigkeit"),
+                    personalnummer=_row_value(row, person_cols_map, "personalnummer"),
                     sheet=ws.title,
                     row=row_no,
                 )

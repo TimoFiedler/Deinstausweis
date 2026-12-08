@@ -82,7 +82,7 @@ def _shade(color_hex: str, factor: float) -> str:
         rgb = [min(255, max(0, int(int(c[i:i + 2], 16) * factor))) for i in (0, 2, 4)]
     except (ValueError, IndexError):
         rgb = [128, 128, 128]
-    return "#%02x%02x%02x" % tuple(rgb)
+    return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
 
 
 def apply_theme(root, ui: dict | None = None, settings=None) -> None:
@@ -96,7 +96,7 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
 
     bg, surface = ui["background"], ui["surface"]
     accent, text = ui["accent"], ui["text"]
-    muted, entry_bg = ui["muted"], ui["entry_background"]
+    entry_bg = ui["entry_background"]
     border = ui.get("border", _shade(bg, 0.9))
     hover = _shade(accent, 0.85)
 
@@ -242,17 +242,16 @@ def _apply_raw_widgets(widget, ui: dict) -> None:
             elif cls in ("Toplevel", "Frame", "Labelframe"):
                 child.configure(bg=color(ui, ui_key) if ui_key else ui["background"])
             elif cls == "Label":
-                if ui_key or ui_fg:
-                    cfg = {}
-                    if ui_key:
-                        cfg["bg"] = color(ui, ui_key)
-                    if ui_fg:
-                        cfg["fg"] = color(ui, ui_fg)
+                cfg = {}
+                if ui_key:
+                    cfg["bg"] = color(ui, ui_key)
+                if ui_fg:
+                    cfg["fg"] = color(ui, ui_fg)
+                if cfg:
                     child.configure(**cfg)
-            elif cls == "Checkbutton":
-                if ui_key or ui_fg:
-                    child.configure(**({"bg": color(ui, ui_key)} if ui_key else {}),
-                                    **({"fg": color(ui, ui_fg)} if ui_fg else {}))
+            elif cls == "Checkbutton" and (ui_key or ui_fg):
+                child.configure(**({"bg": color(ui, ui_key)} if ui_key else {}),
+                                **({"fg": color(ui, ui_fg)} if ui_fg else {}))
         except tk.TclError:
             pass
         _apply_raw_widgets(child, ui)

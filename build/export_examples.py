@@ -11,7 +11,7 @@ sys.path.insert(0, str(PROJECT / "src"))
 
 from openpyxl import Workbook  # noqa: E402
 
-from dienstausweis.profiles_io import export_profile, create_default_profile  # noqa: E402
+from dienstausweis.profiles_io import create_default_profile, export_profile  # noqa: E402
 
 
 def main() -> None:

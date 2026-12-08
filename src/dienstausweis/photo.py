@@ -47,7 +47,7 @@ def _cascade(name: str) -> cv2.CascadeClassifier:
 
 def load_image(path: str | Path) -> Image.Image:
     """Lädt ein Bild in beliebigem Format und liefert es in RGB zurück."""
-    img = Image.open(str(path))
+    img: Image.Image = Image.open(str(path))
     img = ImageOps.exif_transpose(img)  # Kamera-Drehung berücksichtigen
     if img.mode in ("RGBA", "LA", "P"):
         # Transparenz auf Weiß legen
@@ -195,7 +195,9 @@ def process_photo(
     face = _detect_face(gray)
 
     if face is not None:
-        face = tuple(int(round(v / scale)) for v in face)  # zurück auf Original
+        fx, fy, fw, fh = face
+        face = (int(round(fx / scale)), int(round(fy / scale)),
+                int(round(fw / scale)), int(round(fh / scale)))  # zurück auf Original
         result.face_rect = face
         eyes = _detect_eyes(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), face)
         result.eyes = eyes
@@ -241,7 +243,7 @@ def process_photo(
             max(1, int(round(window_w_mm / 25.4 * dpi))),
             max(1, int(round(window_h_mm / 25.4 * dpi))),
         )
-    out = Image.fromarray(cropped).resize(target_px, Image.LANCZOS)
+    out = Image.fromarray(cropped).resize(target_px, Image.Resampling.LANCZOS)
     result.image = out
     return result
 

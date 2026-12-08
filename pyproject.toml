@@ -23,7 +23,10 @@ check_untyped_defs = true
 no_implicit_optional = true
 # Pragmatisch: Kernmodule typisieren, GUI bleibt untypisiert (tkinter).
 files = ["src/dienstausweis"]
-exclude = "(^|/)gui/"
+
+[[tool.mypy.overrides]]
+module = "dienstausweis.gui.*"
+ignore_errors = true
 
 [tool.coverage.run]
 source = ["src/dienstausweis"]

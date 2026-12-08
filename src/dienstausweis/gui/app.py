@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import queue
 import threading
+import tkinter as tk
 import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-
-import tkinter as tk
 
 from .. import __version__, paths
 from ..logging_setup import QueueLogHandler, add_gui_handler, get_logger, setup_logging
@@ -56,8 +55,8 @@ class MainWindow:
         self.profiles = ensure_default_profiles()
         self.last_result = None
         self._worker: threading.Thread | None = None
-        self._msg_queue: "queue.Queue[str]" = queue.Queue()
-        self._progress_queue: "queue.Queue[tuple]" = queue.Queue()
+        self._msg_queue: queue.Queue[str] = queue.Queue()
+        self._progress_queue: queue.Queue[tuple] = queue.Queue()
 
         root.title(f"{APP_TITLE} {__version__}")
         root.geometry("1020x900")

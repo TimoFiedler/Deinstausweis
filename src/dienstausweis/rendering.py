@@ -6,7 +6,6 @@ Schriftarten werden aus den gebündelten Ressourcen bzw. dem System gelöst.
 
 from __future__ import annotations
 
-import math
 from functools import lru_cache
 from pathlib import Path
 
@@ -127,7 +126,8 @@ def _hex_to_rgb(color: str, default=(0, 0, 0)) -> tuple[int, int, int]:
         return default
 
 
-def wrap_text(text: str, font: ImageFont.ImageFont, max_width: int, wrap: bool) -> list[str]:
+def wrap_text(text: str, font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
+              max_width: int, wrap: bool) -> list[str]:
     """Zeilenumbruch nach Worten (max_width in Pixeln)."""
     if not text:
         return []
@@ -244,7 +244,7 @@ def _draw_photo_element(
     h = max(1, mm_to_px(element.h_mm, dpi))
 
     if photo is not None:
-        img = photo.resize((w, h), Image.LANCZOS)
+        img = photo.resize((w, h), Image.Resampling.LANCZOS)
         canvas.paste(img, (x0, y0))
     else:
         draw = ImageDraw.Draw(canvas)
@@ -273,7 +273,7 @@ def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int) -
     # Seitenverhältnis erhalten, mittig einpassen (contain)
     scale = min(w / img.width, h / img.height)
     new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
-    img = img.resize(new_size, Image.LANCZOS)
+    img = img.resize(new_size, Image.Resampling.LANCZOS)
     x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
     y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2
     canvas.paste(img, (x, y), img)

@@ -95,7 +95,7 @@ def build_pages(
             x = margin_px + col * (card_w_px + gap_px)
             y = margin_px + row * (card_h_px + gap_px)
             if img.size != (card_w_px, card_h_px):
-                img = img.resize((card_w_px, card_h_px), Image.LANCZOS)
+                img = img.resize((card_w_px, card_h_px), Image.Resampling.LANCZOS)
             page.paste(img, (x, y))
             if output_cfg.get("crop_marks", True):
                 length = mm_to_px(float(output_cfg.get("crop_marks_len_mm", 3.0)), dpi)
@@ -112,9 +112,9 @@ def apply_duplex(pages: list[Image.Image], mode: str) -> list[Image.Image]:
     out = []
     for page in pages:
         if mode == "long_edge":
-            out.append(page.transpose(Image.FLIP_LEFT_RIGHT))
+            out.append(page.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
         elif mode == "short_edge":
-            out.append(page.transpose(Image.ROTATE_180))
+            out.append(page.transpose(Image.Transpose.ROTATE_180))
         else:
             out.append(page)
     return out

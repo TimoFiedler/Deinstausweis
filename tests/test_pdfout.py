@@ -87,11 +87,11 @@ class TestDateien:
         assert pdfout.single_file_name(p, "back", "pdf") == "Müller_Anna_Back.pdf"
 
     def test_save_pdf(self, tmp_path):
-        path = pdfout.save_pdf(_cards(2), tmp_path / "x.pdf", 72)
-        data = open(path, "rb").read()
+        pdfout.save_pdf(_cards(2), tmp_path / "x.pdf", 72)
+        data = (tmp_path / "x.pdf").read_bytes()
         assert data.startswith(b"%PDF")
         assert data.count(b"/Type /Page") - data.count(b"/Type /Pages") == 2
 
     def test_save_pdf_leer(self, tmp_path):
-        path = pdfout.save_pdf([], tmp_path / "leer.pdf", 72)
-        assert open(path, "rb").read().startswith(b"%PDF")
+        pdfout.save_pdf([], tmp_path / "leer.pdf", 72)
+        assert (tmp_path / "leer.pdf").read_bytes().startswith(b"%PDF")
