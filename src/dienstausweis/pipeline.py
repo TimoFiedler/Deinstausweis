@@ -125,23 +125,36 @@ def run_generation(
     threshold = float(settings.get("matching_threshold", 0.62))
     foto_nr = {p: i for i, p in enumerate(photo_files, start=1)}   # neutrale Kennung
     assigned: dict[int, tuple[Path, float]] = {}   # id(person) -> (datei, score)
-    used_files: set[Path] = set()
     for photo_path in photo_files:
-        person, score = matching.best_match(photo_path.name, persons, threshold)
-        if person is None:
+        # Alle Kandidaten über der Schwelle, bester zuerst.
+        kandidaten = sorted(
+            ((p, matching.score_match(photo_path.name, p)) for p in persons),
+            key=lambda ts: ts[1], reverse=True)
+        kandidaten = [(p, s) for p, s in kandidaten if s >= threshold]
+        if not kandidaten:
             result.orphans.append(str(photo_path))
             log.warning("Kein Excel-Eintrag für Foto Nr. %d (%s).",
                         foto_nr[photo_path], photo_path.suffix.lower())
             continue
+        person, score = kandidaten[0]
+        # Gleiche Namen: die noch nicht versorgte Person bekommt das Foto,
+        # statt dass beide Dateien an dieselbe Person gehen.
+        if id(person) in assigned:
+            for p, s in kandidaten[1:]:
+                if id(p) not in assigned:
+                    person, score = p, s
+                    break
         key = id(person)
         prev = assigned.get(key)
-        if prev is None or score > prev[1]:
-            if prev is not None:
-                used_files.discard(prev[0])
-                log.warning("%s: Mehrere Fotos – Nr. %d gewählt (besserer Score).",
-                            _person_label(person), foto_nr[photo_path])
+        if prev is None:
             assigned[key] = (photo_path, score)
-            used_files.add(photo_path)
+        elif score > prev[1]:
+            log.warning("%s: Mehrere Fotos – Nr. %d gewählt (besserer Score).",
+                        _person_label(person), foto_nr[photo_path])
+            assigned[key] = (photo_path, score)
+        else:
+            log.warning("%s: Foto Nr. %d passt ebenfalls – Nr. %d bleibt zugeordnet.",
+                        _person_label(person), foto_nr[photo_path], foto_nr[prev[0]])
 
     # --- 3) Reihenfolge festlegen ------------------------------------
     order = str(settings.get("sort_order", "name"))
