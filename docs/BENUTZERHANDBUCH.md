@@ -66,6 +66,8 @@ Layouts können einzeln exportiert/importiert werden
   | Sichtbar | Element ein-/ausblenden |
 
 - **Änderungen werden automatisch gespeichert** (in der Profil-JSON).
+- **Kartenfläche und Rundung**: Farbe der Karte (Hintergrund) und Eck-Rundung
+  lassen sich direkt über „Kartenfläche“ und „Rundung“ einstellen.
 
 ### Foto-Fenster
 
@@ -201,3 +203,61 @@ Test) und wird als `data\selftest_report.txt` gespeichert.
 - Für verschiedene Ausweise einfach mehrere Profile mit eigenen Layouts anlegen.
 - Fotos in HEIC (iPhone) können direkt verwendet werden; die Orientierung aus
   den EXIF-Daten wird automatisch berücksichtigt.
+
+## 10. Die Oberfläche anpassen (Farben & Schrift)
+
+Unter **Einstellungen → Oberfläche** lässt sich das Erscheinungsbild der
+gesamten Anwendung gestalten:
+
+- **Voreinstellungen**: *Hell*, *Dunkel* oder *Individuell*.
+- **Einzelfarben**: Hintergrund, Karten/Flächen, Marineblau (Panels),
+  Akzent (Aktionen), Text, gedämpfter Text, Eingabefelder, Rahmen und
+  Konsolenfläche – jeweils über den Farbwähler.
+- **Schriftgröße**: 7–24 Punkt für alle Bedienelemente.
+
+Jede Änderung wirkt **sofort in allen Fenstern** (Hauptfenster,
+Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Reiter
+„Oberfläche“ bietet zusätzlich „Auf Schema-Hell zurücksetzen“, und der globale
+Knopf „Auf Standard zurücksetzen“ stellt auch die Farben zurück.
+
+## 11. Vorschau und manuelle Zuschnittkorrektur
+
+Ein **Klick auf eine Zeile in der Statusübersicht** öffnet die Vorschau:
+
+- **Quellfoto** – das Originalbild wie im Input-Ordner.
+- **Zuschnitt** – das bereits auf Ausweisformat zugeschnittene Foto.
+- **Ausweis-Vorderseite** – die fertig gerenderte Karte mit dem Foto.
+
+Passt der Zuschnitt nicht (z. B. Person zu weit oben, zu groß), lässt er
+sich direkt darunter **manuell nachkorrigieren**:
+
+| Regler | Wirkung |
+|---|---|
+| Verschieben X (%) | Ausschnitt nach rechts/links verschieben |
+| Verschieben Y (%) | Ausschnitt nach unten/unten verschieben |
+| Zoom (%) | größer = näher heran (Person wird größer) |
+
+- **Neu berechnen** zeigt die Wirkung sofort an (Vorschau bleibt offen).
+- **Zurücksetzen** stellt den automatischen Zuschnitt wieder her.
+- **Korrektur speichern** merkt die Werte für dieses Foto – sie werden ab
+  dem **nächsten Generieren** automatisch auf alle Karten dieses Fotos
+  angewendet. Die Korrektur gilt pro Fotodatei (unabhängig von der Person).
+
+## 12. Bedienungshilfen
+
+- **Abbrechen**: Während ein Lauf läuft, unterbricht die Schaltfläche
+  „Abbrechen“ (oder die Taste **Esc**) die Verarbeitung sauber – es werden
+  keine halbfertigen Dateien geschrieben. Die Statuszeile zeigt die
+  geschätzte Restzeit.
+- **Tastatur**: **F5** oder **Enter** startet das Generieren (außer in
+  Eingabefeldern), **Esc** bricht ab.
+- **Menüleiste**: Datei (Generieren, Profil importieren/exportieren,
+  Beenden), Bearbeiten (Einstellungen), Extras (Layout-Konfigurator,
+  Self-Test, Ausgabeordner öffnen), Hilfe (Über).
+- **Ausgabeordner öffnen**: Im Ergebnisbereich öffnet die Schaltfläche
+  „Ausgabeordner öffnen“ den Ordner mit Front.pdf, Back.pdf und der
+  Status-CSV direkt im Explorer.
+- **Fenster merken**: Größe und Position des Fensters werden beim
+  Beenden gespeichert und beim nächsten Start wiederhergestellt.
+- **Tooltips**: kurze Hinfahren mit der Maus über Schaltflächen zeigt
+  eine kurze Beschreibung.

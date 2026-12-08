@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -99,13 +100,13 @@ class LayoutElement:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict) -> "LayoutElement":
+    def from_dict(cls, d: dict) -> LayoutElement:
         # Nur bekannte Schlüssel übernehmen; fehlende bekommen Default-Werte.
-        known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        known = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
         clean = {k: v for k, v in (d or {}).items() if k in known}
         return cls(**clean)
 
-    def copy(self) -> "LayoutElement":
+    def copy(self) -> LayoutElement:
         e = LayoutElement.from_dict(self.to_dict())
         e.id = _new_id("el")
         return e
@@ -160,7 +161,7 @@ class CardLayout:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "CardLayout":
+    def from_dict(cls, d: dict) -> CardLayout:
         lay = cls(
             id=d.get("id", "") or _new_id("layout"),
             name=d.get("name", "Standard"),
@@ -211,7 +212,7 @@ class Profile:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Profile":
+    def from_dict(cls, d: dict) -> Profile:
         prof = cls(
             id=d.get("id", "") or _new_id("profile"),
             name=d.get("name", "Neues Profil"),
@@ -307,6 +308,7 @@ class GenerationResult:
     warnings: list[str] = dc_field(default_factory=list)
     errors: list[str] = dc_field(default_factory=list)
     started_at: float = dc_field(default_factory=time.time)
+    cancelled: bool = False   # Lauf wurde abgebrochen (keine Ausgabedateien)
 
     @property
     def ok_count(self) -> int:

@@ -10,6 +10,7 @@ Fallback (keine Augen/kein Gesicht): sauberer Mittelschnitt, Status "pruefen".
 from __future__ import annotations
 
 import math
+import threading
 from pathlib import Path
 
 import cv2
@@ -28,17 +29,23 @@ from . import paths
 from .models import PhotoResult
 
 # Kaskaden liegen als eigene Ressourcen im Bündel (unabhängig von cv2.data).
-_CASCADES: dict[str, cv2.CascadeClassifier] = {}
+# Pro Thread ein eigener Satz – OpenCV-Classifier sind nicht thread-sicher,
+# und die parallele Verarbeitung ruft die Erkennung gleichzeitig auf.
+_thread_local = threading.local()
 
 
 def _cascade(name: str) -> cv2.CascadeClassifier:
-    if name not in _CASCADES:
+    cache = getattr(_thread_local, "cascades", None)
+    if cache is None:
+        cache = {}
+        _thread_local.cascades = cache
+    if name not in cache:
         path = paths.cascades_dir() / name
         cls = cv2.CascadeClassifier(str(path))
         if cls.empty():
             raise RuntimeError(f"Erkennungsmodell fehlt oder ist defekt: {path}")
-        _CASCADES[name] = cls
-    return _CASCADES[name]
+        cache[name] = cls
+    return cache[name]
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +54,7 @@ def _cascade(name: str) -> cv2.CascadeClassifier:
 
 def load_image(path: str | Path) -> Image.Image:
     """Lädt ein Bild in beliebigem Format und liefert es in RGB zurück."""
-    img = Image.open(str(path))
+    img: Image.Image = Image.open(str(path))
     img = ImageOps.exif_transpose(img)  # Kamera-Drehung berücksichtigen
     if img.mode in ("RGBA", "LA", "P"):
         # Transparenz auf Weiß legen
@@ -62,8 +69,8 @@ def load_image(path: str | Path) -> Image.Image:
 # Erkennung
 # ---------------------------------------------------------------------------
 
-def _detect_face(gray: np.ndarray) -> tuple[int, int, int, int] | None:
-    """Größtes frontal erkanntes Gesicht (Bounding-Box) oder None."""
+def _detect_faces(gray: np.ndarray) -> list[tuple[int, int, int, int]]:
+    """Alle frontal erkannten Gesichter (Bounding-Boxen)."""
     g = cv2.equalizeHist(gray)
     boxes = _cascade("haarcascade_frontalface_default.xml").detectMultiScale(
         g, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40)
@@ -72,10 +79,15 @@ def _detect_face(gray: np.ndarray) -> tuple[int, int, int, int] | None:
         boxes = _cascade("haarcascade_frontalface_alt2.xml").detectMultiScale(
             g, scaleFactor=1.05, minNeighbors=6, minSize=(40, 40)
         )
-    if len(boxes) == 0:
+    return [(int(x), int(y), int(w), int(h)) for x, y, w, h in boxes]
+
+
+def _detect_face(gray: np.ndarray) -> tuple[int, int, int, int] | None:
+    """Größtes frontal erkanntes Gesicht (Bounding-Box) oder None."""
+    faces = _detect_faces(gray)
+    if not faces:
         return None
-    x, y, w, h = max(boxes, key=lambda b: int(b[2]) * int(b[3]))
-    return int(x), int(y), int(w), int(h)
+    return max(faces, key=lambda b: b[2] * b[3])
 
 
 def _detect_eyes(gray: np.ndarray, face: tuple[int, int, int, int]) -> list[tuple[float, float]]:
@@ -164,25 +176,60 @@ def process_photo(
     face_fill_ratio: float = 0.70,
     dpi: int = 300,
     target_px: tuple[int, int] | None = None,
+    crop_offset: tuple[float, float] = (0.0, 0.0),
+    crop_zoom: float = 1.0,
 ) -> PhotoResult:
     """Erkennt Gesicht/Augen und schneidet das Foto formatgenau zu.
 
     window_w_mm/window_h_mm: Foto-Fenster auf der Karte (definiert das
     Seitenverhältnis). eye_height_ratio: Augenhöhe als Anteil der Foto-Höhe.
+    crop_offset: manuelle Korrektur (x/y als Anteil der Ausschnittsgröße).
+    crop_zoom: > 1 = näher heran (kleinerer Ausschnitt), < 1 = weiter raus.
     """
     result = PhotoResult(source_path=str(source))
     try:
-        pil_img = load_image(source)
-    except Exception as exc:
+        return _process_photo_impl(
+            result, source,
+            window_w_mm=window_w_mm, window_h_mm=window_h_mm,
+            eye_height_ratio=eye_height_ratio, head_margin_mm=head_margin_mm,
+            face_fill_ratio=face_fill_ratio, dpi=dpi, target_px=target_px,
+            crop_offset=crop_offset, crop_zoom=crop_zoom,
+        )
+    except Exception as exc:  # Sicherheitsnetz: nie einen Lauf abbrechen
         result.status = "error"
-        result.message = f"Bild konnte nicht geladen werden: {exc}"
+        result.message = (f"Unerwarteter Verarbeitungsfehler ({type(exc).__name__}) – "
+                          "Bild bitte erneut speichern (z. B. als JPG) und wiederholen.")
+        return result
+
+
+def _process_photo_impl(
+    result: PhotoResult,
+    source: str | Path,
+    *,
+    window_w_mm: float,
+    window_h_mm: float,
+    eye_height_ratio: float,
+    head_margin_mm: float,
+    face_fill_ratio: float,
+    dpi: int,
+    target_px: tuple[int, int] | None,
+    crop_offset: tuple[float, float] = (0.0, 0.0),
+    crop_zoom: float = 1.0,
+) -> PhotoResult:
+    try:
+        pil_img = load_image(source)
+    except Exception:
+        result.status = "error"
+        result.message = ("Bild konnte nicht geladen werden (Datei defekt oder Format "
+                          "nicht lesbar) – bitte das Bild erneut speichern und wiederholen.")
         return result
 
     img = np.array(pil_img)
     h, w = img.shape[:2]
     if h < 10 or w < 10:
         result.status = "error"
-        result.message = "Bild ist zu klein."
+        result.message = (f"Bild ist mit {w}×{h} Pixeln zu klein – bitte ein größeres "
+                          "Bild verwenden (mindestens ca. 100×100 Pixel).")
         return result
 
     # Erkennung auf ggf. verkleinertem Bild (Geschwindigkeit)
@@ -192,12 +239,19 @@ def process_photo(
         scale = 1200.0 / max(h, w)
         detect_img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(detect_img, cv2.COLOR_RGB2GRAY)
-    face = _detect_face(gray)
+    faces = _detect_faces(gray)
+    face = max(faces, key=lambda b: b[2] * b[3]) if faces else None
+    multi_hint = " – mehrere Gesichter erkannt, das größte wird verwendet" if len(faces) > 1 else ""
 
     if face is not None:
-        face = tuple(int(round(v / scale)) for v in face)  # zurück auf Original
+        # Augen in derselben Auflösung suchen wie die Gesichter (erheblich
+        # schneller bei großen Fotos; für Bilder ≤ 1200 px identisch),
+        # Koordinaten danach ins Originalbild umrechnen.
+        eyes = [(x / scale, y / scale) for x, y in _detect_eyes(gray, face)]
+        fx, fy, fw, fh = face
+        face = (int(round(fx / scale)), int(round(fy / scale)),
+                int(round(fw / scale)), int(round(fh / scale)))  # zurück auf Original
         result.face_rect = face
-        eyes = _detect_eyes(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), face)
         result.eyes = eyes
 
         if len(eyes) == 2:
@@ -213,7 +267,7 @@ def process_photo(
             bottom = max(c[1] for c in corners)
             face_h = bottom - top
             result.status = "ok"
-            result.message = f"Augen erkannt (Neigung {angle:+.1f}° korrigiert)."
+            result.message = f"Augen erkannt (Neigung {angle:+.1f}° korrigiert).{multi_hint}"
         else:
             # Gesicht ohne erkannte Augen: Augenhöhe schätzen, kein Drehen
             rotated = img
@@ -221,7 +275,9 @@ def process_photo(
             eye_mid = (fx + fw / 2.0, fy + fh * 0.40)
             top, bottom, face_h = float(fy), float(fy + fh), float(fh)
             result.status = "pruefen"
-            result.message = "Augen nicht erkannt – Mittelschnitt (Gesicht erkannt)."
+            result.message = ("Augen nicht erkannt – Mittelschnitt (Gesicht erkannt). "
+                              "Bitte Ergebnis prüfen, ggf. Foto frontal aufnehmen."
+                              f"{multi_hint}")
 
         cropped = _crop_by_geometry(
             rotated, eye_mid, face_h, top, bottom,
@@ -229,11 +285,15 @@ def process_photo(
             eye_height_ratio=eye_height_ratio,
             head_margin_mm=head_margin_mm,
             face_fill_ratio=face_fill_ratio,
+            offset_x=crop_offset[0], offset_y=crop_offset[1], zoom=crop_zoom,
         )
     else:
         result.status = "pruefen"
-        result.message = "Kein Gesicht erkannt – sauberer Mittelschnitt."
-        cropped = _center_crop(img, window_w_mm, window_h_mm)
+        result.message = ("Kein Gesicht erkannt – sauberer Mittelschnitt. Bitte Ergebnis "
+                          "prüfen; für bessere Treffer frontal beleuchtete Passfotos verwenden.")
+        cropped = _center_crop(img, window_w_mm, window_h_mm,
+                              offset_x=crop_offset[0], offset_y=crop_offset[1],
+                              zoom=crop_zoom)
 
     # Auf Zielgröße bringen
     if target_px is None:
@@ -241,7 +301,7 @@ def process_photo(
             max(1, int(round(window_w_mm / 25.4 * dpi))),
             max(1, int(round(window_h_mm / 25.4 * dpi))),
         )
-    out = Image.fromarray(cropped).resize(target_px, Image.LANCZOS)
+    out = Image.fromarray(cropped).resize(target_px, Image.Resampling.LANCZOS)
     result.image = out
     return result
 
@@ -258,12 +318,17 @@ def _crop_by_geometry(
     eye_height_ratio: float,
     head_margin_mm: float,
     face_fill_ratio: float,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+    zoom: float = 1.0,
 ) -> np.ndarray:
     """Zuschnitt: Augen exakt auf eye_height_ratio, Kopf mittig, Format fix.
 
     Maßstabs-Anker: Das Fenster ist window_h_mm hoch. Konkurrierende Regeln
     (Gesichtsfüllung, Kopfabstand, Kinn sichtbar) werden über das Maximum
     vereinigt; die Augenhöhe wird durch die Positionierung exakt erfüllt.
+    offset_x/offset_y (Anteil der Ausschnittsgröße) und zoom (>1 = näher)
+    erlauben die manuelle Nachkorrektur.
     """
     aspect = window_w_mm / max(window_h_mm, 0.01)
 
@@ -279,27 +344,33 @@ def _crop_by_geometry(
     # 3) Kinn muss sichtbar bleiben.
     h_chin = (face_bottom - eye_mid[1]) / max(1.0 - eye_height_ratio, 0.05)
 
-    crop_h = max(h_fill, h_head, h_chin)
+    crop_h = max(h_fill, h_head, h_chin) / max(zoom, 0.1)
     crop_w = crop_h * aspect
 
     # Augenlinie exakt auf Zielhöhe, Kopf/Gesicht horizontal zentriert
     crop_top = eye_mid[1] - eye_height_ratio * crop_h
     crop_left = eye_mid[0] - crop_w / 2.0
 
+    # Manuelle Nachkorrektur
+    crop_left += offset_x * crop_w
+    crop_top += offset_y * crop_h
+
     return _crop_with_padding(img, crop_left, crop_top, crop_w, crop_h)
 
 
-def _center_crop(img: np.ndarray, window_w_mm: float, window_h_mm: float) -> np.ndarray:
+def _center_crop(img: np.ndarray, window_w_mm: float, window_h_mm: float,
+                 offset_x: float = 0.0, offset_y: float = 0.0,
+                 zoom: float = 1.0) -> np.ndarray:
     """Sauberer Mittelschnitt mit dem Seitenverhältnis des Foto-Fensters."""
     ih, iw = img.shape[:2]
     aspect = window_w_mm / max(window_h_mm, 0.01)
-    crop_h = float(ih)
+    crop_h = float(ih) / max(zoom, 0.1)
     crop_w = crop_h * aspect
     if crop_w > iw:
-        crop_w = float(iw)
+        crop_w = float(iw) / max(zoom, 0.1)
         crop_h = crop_w / aspect
-    left = (iw - crop_w) / 2.0
-    top = (ih - crop_h) / 2.0
+    left = (iw - crop_w) / 2.0 + offset_x * crop_w
+    top = (ih - crop_h) / 2.0 + offset_y * crop_h
     return _crop_with_padding(img, left, top, crop_w, crop_h)
 
 

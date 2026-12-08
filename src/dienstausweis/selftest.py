@@ -13,7 +13,6 @@ Duplex-Optionen, Einstellungen und Logging.
 
 from __future__ import annotations
 
-import json
 import shutil
 import traceback
 from dataclasses import dataclass, field
@@ -21,10 +20,9 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from . import matching, paths, status as status_mod
+from . import matching, paths
+from . import status as status_mod
 from .excel_parser import parse_workbook
-from .models import CardLayout
-from .pdfout import build_pages, save_pdf
 from .photo import load_image, process_photo
 from .pipeline import run_generation
 from .profiles_io import (
@@ -33,10 +31,8 @@ from .profiles_io import (
     export_profile,
     import_layout,
     import_profile,
-    load_profile,
-    save_profile,
 )
-from .rendering import photo_window_of, render_side
+from .rendering import render_side
 from .settings import AppSettings
 
 # Namen der Testpersonen und der zugehörigen Fotodateien
@@ -104,7 +100,7 @@ def create_test_data(workdir: Path) -> dict:
     for _nach, _vor, filename, source in _PERSON_PHOTOS:
         if not filename:
             continue
-        img = Image.open(faces / source)
+        img: Image.Image = Image.open(faces / source)
         # Bewusst unterschiedliche Größen/Seitenverhältnisse
         img = img.resize((int(img.width * 0.8), int(img.height * 0.9)))
         target = input_dir / filename
@@ -173,6 +169,14 @@ def _make_settings(path: Path) -> AppSettings:
     return settings
 
 
+def _pick_sheet(parsed, prefer: str):
+    """Blatt wählen oder Test scheitern lassen (kein None durchreichen)."""
+    sheet = parsed.pick(prefer)
+    if sheet is None:
+        raise AssertionError(f"Kein Blatt für '{prefer}' gefunden")
+    return sheet
+
+
 # ---------------------------------------------------------------------------
 # Testlauf
 # ---------------------------------------------------------------------------
@@ -235,8 +239,9 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     # ---- Erkennung ---------------------------------------------------
     def t_gesicht():
-        from .photo import _detect_face
         import cv2
+
+        from .photo import _detect_face
         ok_faces = 0
         for name in ("MÜLLER ANNA.jpg", "Schmidt_Tobias.png", "Weiss_Lars.heic"):
             img = load_image(input_dir / name)
@@ -257,6 +262,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
     def t_augen():
         import cv2
         import numpy as np
+
         from .photo import _detect_eyes
         for name in ("MÜLLER ANNA.jpg", "Schmidt_Tobias.png"):
             img = load_image(input_dir / name)
@@ -273,7 +279,6 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
     check("Augenerkennung", t_augen)
 
     def t_zuschnitt():
-        img = load_image(input_dir / "Schmidt_Tobias.png")
         res = process_photo(input_dir / "Schmidt_Tobias.png",
                             window_w_mm=27, window_h_mm=36,
                             eye_height_ratio=0.42, head_margin_mm=3.0,
@@ -287,7 +292,8 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         # Augen erneut im Zuschnitt suchen: Augenhöhe ~= 0.42 der Höhe
         import cv2
         import numpy as np
-        from .photo import _detect_face, _detect_eyes
+
+        from .photo import _detect_eyes, _detect_face
         gray = cv2.cvtColor(np.array(out), cv2.COLOR_RGB2GRAY)
         face = _detect_face(gray)
         if face is None:
@@ -322,7 +328,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     def t_flex():
         parsed = parse_workbook(excel_path, settings)
-        sheet = parsed.pick("flex")
+        sheet = _pick_sheet(parsed, "flex")
         if sheet is None or sheet.format != "flex":
             raise AssertionError("FLEX-Blatt nicht erkannt")
         anna = next(p for p in sheet.persons if p.nachname == "Müller")
@@ -336,7 +342,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     def t_flex_mapping():
         settings.flex_labels["Kraftfahrer"] = "Kraftführer (KF)"
-        sheet = parse_workbook(excel_path, settings).pick("flex")
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
         anna = next(p for p in sheet.persons if p.nachname == "Müller")
         if "Kraftführer (KF)" not in anna.flex_items:
             raise AssertionError(f"Mapping nicht wirksam: {anna.flex_items}")
@@ -346,7 +352,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
     check("FLEX-Zuordnung konfigurierbar (0/1 -> Tätigkeit)", t_flex_mapping)
 
     def t_laenderbahn():
-        sheet = parse_workbook(excel_path, settings).pick("laenderbahn")
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "laenderbahn")
         if sheet is None or sheet.format != "laenderbahn":
             raise AssertionError("Länderbahn-Blatt nicht erkannt")
         anna = next(p for p in sheet.persons if p.nachname == "Müller")
@@ -380,7 +386,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         ws.append(["Schmidt", "Tobias", "Technik", 4712, 0, 1])
         weird = workdir / "komisch.xlsx"
         wb.save(str(weird))
-        sheet = parse_workbook(weird, settings).pick("auto")
+        sheet = _pick_sheet(parse_workbook(weird, settings), "auto")
         if len(sheet.persons) != 2:
             raise AssertionError("Zeilen nicht gelesen")
         anna = sheet.persons[0]
@@ -394,7 +400,6 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     # ---- Zuordnung ---------------------------------------------------
     def t_matching():
-        person = type("P", (), {})()  # Dummy für isolierten Test
         from .models import Person
         p = Person(nachname="Müller", vorname="Anna")
         for fname in ("MÜLLER ANNA.jpg", "mueller_anna.png", "Anna-Müller.webp",
@@ -452,11 +457,30 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     check("Einstellungen (autosave, Reset auf Standard)", t_settings)
 
+    def t_ui_settings():
+        from .gui.theme import PRESETS, resolve_ui
+
+        s = _make_settings(workdir / "settings_ui.json")
+        ui = resolve_ui(s)
+        for key in ("background", "surface", "accent", "text", "entry_background"):
+            if key not in ui:
+                raise AssertionError(f"UI-Farbe '{key}' fehlt")
+        s.data["ui"] = {**ui, **PRESETS["dunkel"], "font_size": 12}
+        s.save()
+        ui2 = resolve_ui(_make_settings(workdir / "settings_ui.json"))
+        if ui2["background"] != PRESETS["dunkel"]["background"] or ui2["font_size"] != 12:
+            raise AssertionError(f"UI-Einstellungen nicht gespeichert: {ui2}")
+        if PRESETS["hell"]["accent"] != "#2563EB" or PRESETS["hell"]["background"] != "#F3F6FB":
+            raise AssertionError("Design-Palette 'hell' fehlerhaft")
+        return "Farbschema (hell/dunkel/individuell) speicherbar"
+
+    check("UI-Einstellungen (Farben, Schriftgröße, Schemata)", t_ui_settings)
+
     # ---- Rendering ---------------------------------------------------
     def t_render():
         profile = create_default_profile("Render")
         lay = profile.active_layout()
-        sheet = parse_workbook(excel_path, settings).pick("flex")
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
         anna = sheet.persons[0]
         photo = process_photo(input_dir / "MÜLLER ANNA.jpg",
                               window_w_mm=27, window_h_mm=36, dpi=150)
@@ -561,7 +585,6 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         res = run_generation(settings, profile, lay, input_dir, excel_path, out3, logger=log)
         if res.errors:
             raise AssertionError(str(res.errors))
-        anna = res.records[0].person
         # Reihenfolge nach Name: Grün zuerst – suchen wir gezielt
         target = next(r.person for r in res.records if r.person.nachname == "Müller")
         if set(target.kuerzel) != {"KF", "DL"}:

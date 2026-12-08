@@ -55,6 +55,12 @@ def _is_boolish(value) -> bool:
     return v in _TRUTHY or v in _FALSY
 
 
+def _row_value(row: tuple, cols: dict[str, int], key: str) -> str:
+    """Zellwert einer Personenspalte; fehlende Spalten liefern "" (kein KeyError)."""
+    idx = cols.get(key)
+    return _cell_str(row[idx]) if idx is not None and idx < len(row) else ""
+
+
 @dataclass
 class SheetData:
     """Ein gelesenes Blatt mit erkanntem Format und aufbereiteten Personen."""
@@ -166,6 +172,10 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
 
     try:
         for ws in wb.worksheets:
+            sheet_warnings: list[str] = []
+            if getattr(ws, "sheet_state", "visible") != "visible":
+                sheet_warnings.append(
+                    f"Blatt '{ws.title}' ist ausgeblendet – wird trotzdem verwendet.")
             rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
             rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
             if not rows:
@@ -185,7 +195,7 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 continue
 
             person_cols_map = _match_columns(headers, synonyms)
-            warnings: list[str] = []
+            warnings: list[str] = list(sheet_warnings)
             if "nachname" not in person_cols_map:
                 # Fallback: 1. Spalte = Nachname, 2. = Vorname
                 warnings.append(
@@ -206,18 +216,18 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 sheet_format = "laenderbahn"
 
             persons: list[Person] = []
+            flex_unknown: dict[str, int] = {}   # Spalte -> erste auffällige Zeile
             for row_no, row in enumerate(data_rows, start=header_idx + 2):
-                get = lambda key: _cell_str(row[person_cols_map[key]]) if person_cols_map.get(key, -1) < len(row) else ""  # noqa: E731
-                nachname = get("nachname")
-                vorname = get("vorname")
+                nachname = _row_value(row, person_cols_map, "nachname")
+                vorname = _row_value(row, person_cols_map, "vorname")
                 if not nachname and not vorname:
                     continue
 
                 person = Person(
                     nachname=nachname,
                     vorname=vorname,
-                    zugehoerigkeit=get("zugehoerigkeit"),
-                    personalnummer=get("personalnummer"),
+                    zugehoerigkeit=_row_value(row, person_cols_map, "zugehoerigkeit"),
+                    personalnummer=_row_value(row, person_cols_map, "personalnummer"),
                     sheet=ws.title,
                     row=row_no,
                 )
@@ -233,6 +243,8 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                         if _is_truthy(value):
                             label = flex_labels.get(header) or flex_labels.get(norm_key(header)) or header
                             person.flex_items.append(str(label))
+                        elif not _is_boolish(value) and header not in flex_unknown:
+                            flex_unknown[header] = row_no
                     else:
                         for token in _SPLIT_RE.split(cell):
                             token = token.strip()
@@ -246,6 +258,11 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                     person.extras[header] = cell
 
                 persons.append(person)
+
+            for header, row_no in flex_unknown.items():
+                warnings.append(
+                    f"Blatt '{ws.title}', Zeile {row_no}: Spalte '{header}' enthält Werte "
+                    "außerhalb 0/1 bzw. WAHR/FALSCH – sie werden für die Rückseite ignoriert.")
 
             result.sheets.append(
                 SheetData(

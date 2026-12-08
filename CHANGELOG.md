@@ -3,6 +3,109 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.3.0] – 2026-12-07
+
+Qualitätsoffensive: Bedienung, Robustheit, Performance, Tests und Doku –
+ohne Änderung an Formaten, Ausgabequalität und bewährten Abläufen.
+
+### Neu
+
+- **Vorschau mit Zuschnittkorrektur**: Klick auf eine Statuszeile zeigt
+  Quellfoto, zugeschnittenes Ausweisfoto und gerenderte Vorderseite. Der
+  Zuschnitt kann manuell nachkorrigiert werden (Verschieben X/Y, Zoom) –
+  „Neu berechnen“ zeigt sofort die Wirkung, die Korrektur wird gespeichert
+  und ab dem nächsten Lauf automatisch verwendet.
+- **Abbrechen und Restzeit**: laufende Durchläufe lassen sich jederzeit
+  sauber abbrechen (Schaltfläche, Taste Esc); keine Ausgabedateien bei
+  Abbruch. Während des Laufs zeigt die Statuszeile die geschätzte Restzeit.
+- **System-Hell/Dunkel**: das Farbschema folgt auf Wunsch automatisch der
+  Windows-Einstellung (Voreinstellung „system“).
+- **DPI-Awareness**: Anwendung meldet sich bei Windows als DPI-bewusst an
+  und skaliert Fenster, Abstände und Zeilenhöhen an die Bildschirmauflösung
+  (100 %–200 %, High-DPI-Monitore).
+- **Fenster merken**: Größe und Position des Hauptfensters werden gespeichert
+  und beim nächsten Start wiederhergestellt.
+- **Ausgabeordner öffnen**: Schaltfläche im Ergebnisbereich und Menüeintrag
+  öffnen den Ordner mit den erzeugten PDFs direkt im Explorer.
+- **Menüleiste** (Datei/Bearbeiten/Extras/Hilfe) mit allen Funktionen und
+  Tastaturkürzeln; **Tooltips** an allen wichtigen Schaltflächen;
+  **Tastatur**: F5/Enter = generieren, Esc = abbrechen.
+
+### Verbessert
+
+- **Robustheit**: Foto-Fehlermeldungen nennen jetzt die Ursache und die
+  passende Handlung (z. B. „Bild erneut als JPG speichern“); mehrere
+  erkannte Gesichter führen nicht mehr zu unklaren Ergebnissen (Hinweis,
+  das größte wird verwendet); defekte Bilder oder Rendern lassen einen
+  Lauf nie mehr scheitern (weiße Ersatzkarte + Fehlermeldung im Status).
+- **Excel-Auswertung**: Warnungen nennen Blatt und Zeile (auch ausgeblendete
+  Blätter), unbekannte FLEX-Werte werden je Spalte einmal protokolliert.
+- **Datenschutz im Log**: Protokolldatei und Konsolenlog enthalten keine
+  Namen oder Dateipfade mehr (neutrale Kennungen wie „Person (Blatt 'X',
+  Zeile 5)“); Statusübersicht und CSV-Export bleiben vollständig.
+- **Performance**: Fotos werden parallel in mehreren Prozessen verarbeitet
+  (automatische Anzahl nach CPU, Fallback seriell); Augenerkennung läuft
+  jetzt in der Erkennungsauflösung – bei großen Fotos deutlich schneller.
+  Messung (200 Fotos, 2-Kern-Testsystem): 67,7 s → 60,1 s; auf Mehrkern-PCs
+  ist der Gewinn höher (die Erkennung nutzt wenige Kerne intern bereits).
+- **Meldungen**: Fehlschläge in der Verarbeitung enthalten konkrete
+  Handlungsempfehlungen.
+
+### Entwickelt
+
+- Umfangreiche automatische Testsuite (158 pytest-Tests inkl. Golden
+  Images), Ruff (Stil) und Mypy (Typen) laufen fehlerfrei.
+- CI-Workflow mit Test-Matrix **Linux + Windows**, Abdeckungsbericht und
+  Lint-Job; der Windows-Build führt Self-Test, EXE-Self-Test und GUI-Smoke
+  aus und hinterlegt Screenshots (hell und dunkel).
+- Benchmark-Skript `build/bench_pipeline.py` für reproduzierbare
+  Vorher/Nachher-Zeiten.
+
+## [1.2.0] – 2026-12-07
+
+### Geändert
+
+- **Komplettes UI-Redesign** im modernen Business-Stil – die gesamte
+  Geschäftslogik bleibt unverändert:
+  - **Kopfbereich** mit Titel, Beschreibung und Statusanzeige (Bereit /
+    Verarbeitung läuft / Erfolgreich abgeschlossen / Fehler aufgetreten).
+  - **Karten-Layout** mit klaren Funktionsbereichen „01 · Profil & Layout“,
+    „02 · Dateien & Speicherort“ und „Ergebnisse“ – weiße Karten mit
+    abgerundeten Ecken auf dezentem Hellgrau (#F3F6FB).
+  - **Hervorgehobener Generierungsbereich** „03 · AUSGABE ERSTELLEN“ in
+    Marineblau (#172554) mit großer Aktionsschaltfläche „Ausweise generieren →“,
+    modernem Fortschrittsbalken und Phasen-Beschreibungen
+    (Excel einlesen → Fotos verarbeiten → Ausweise erstellen → abgeschlossen).
+  - **Werkzeugleiste** „WEITERE WERKZEUGE“ mit Einstellungen und Self-Test.
+  - **Ergebnis-Reiter**: Statusübersicht mit moderner Tabelle (große Zeilen,
+    dezente Auswahlfarben, Zebrastreifen) und Protokoll als dunkle
+    Entwicklerkonsole (#111827, Monospace, INFO/WARNING/ERROR farbig).
+  - **Typografie**: Segoe UI, großzügige Abstände, einheitliche Größen,
+    Mindestfenstergröße 960×760.
+- Design-Palette der Oberfläche an die neuen Vorgaben angepasst (auch als
+  Voreinstellung „Hell“); alle Farben bleiben in den Einstellungen
+  einzeln änderbar.
+
+## [1.1.0] – 2026-12-07
+
+### Neu
+
+- **Oberfläche konfigurierbar**: Farbschema der gesamten Anwendung mit den
+  Voreinstellungen *Hell* und *Dunkel* sowie individuellen Farben (Hintergrund,
+  Flächen, Akzent, Text, Eingabefelder) und Schriftgröße – alles in den
+  Einstellungen (Reiter „Oberfläche“) änderbar, mit sofortiger Vorschau und
+  automatischem Speichern; „Auf Standard zurücksetzen“ greift auch hier.
+- **Menüleiste** (Datei, Bearbeiten, Extras, Hilfe) – Layout-Konfigurator,
+  Einstellungen und Self-Test sind jetzt zusätzlich über das Menü erreichbar.
+- **Layout-Konfigurator erweitert**: Kartenfarbe (Hintergrund) und Eck-Rundung
+  der Karte sind jetzt direkt einstellbar; beim Wechsel zwischen Layouts
+  springen alle Bedienelemente korrekt auf die Werte des gewählten Layouts.
+
+### Geändert
+
+- GENERIEREN-Schaltfläche nutzt den Akzentfarbton des Schemas.
+- Self-Test um die Prüfung „UI-Einstellungen“ erweitert (jetzt 23 Prüfungen).
+
 ## [1.0.0] – 2026-12-07
 
 ### Neu

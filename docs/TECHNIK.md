@@ -38,7 +38,8 @@ Deinstausweis/
 │   ├── selftest.py               # Testdaten + 22 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
-│       ├── app.py                # Hauptfenster
+│       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
+│       ├── app.py                # Hauptfenster (mit Menüleiste)
 │       ├── configurator.py       # Layout-Konfigurator
 │       └── dialogs.py            # Einstellungen, Self-Test
 └── .github/workflows/build-windows.yml   # Windows-Build + Self-Test der EXE
@@ -75,9 +76,11 @@ Deinstausweis/
 - **Kern-Module ohne GUI-Import** – `--selftest` und `--generate` laufen ohne
   tkinter (wichtig für CI und Headless-Betrieb).
 - **GUI (tkinter)** importiert den Kern und läuft in Threads mit Queues
-  (Fortschritt/Log bleiben flüssig).
+  (Fortschritt/Log bleiben flüssig). Das UI-Redesign (Version 1.2) nutzt ein
+  Karten-Layout (`gui/common.py: Card`, `StatusPill`) und die Design-Tokens in
+  `gui/theme.py` (Segoe UI, Marineblau/Akzentblau, heller Hintergrund).
 - **Alle Werte sind konfigurierbar**: Layouts/Profile als JSON, Spaltennamen,
-  0/1- und Abkürzungs-Mappings, Ausgabeoptionen in `settings.json`.
+  0/1- und Abkürzungs-Mappings, Ausgabeoptionen und UI-Farben in `settings.json`.
 
 ## 3. Datenspeicher (portabel, neben der EXE)
 
@@ -134,6 +137,24 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
     "single_files": false,
     "combined_pdf": false,
     "auto_status_csv": true
+  },
+  "ui": {
+    "preset": "hell",
+    "font_size": 10,
+    "font_family": "Segoe UI",
+    "background": "#F3F6FB",
+    "surface": "#FFFFFF",
+    "border": "#E2E8F0",
+    "primary": "#172554",
+    "accent": "#2563EB",
+    "text": "#1E293B",
+    "muted": "#64748B",
+    "entry_background": "#FFFFFF",
+    "console_bg": "#111827",
+    "console_fg": "#E5E7EB",
+    "success": "#16A34A",
+    "danger": "#DC2626",
+    "on_primary": "#FFFFFF"
   }
 }
 ```
@@ -238,10 +259,11 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-22 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
-Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formale,
+23 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
-Einstellungen (Autosave/Reset), Rendering Vorder/Rückseite, Statusliste,
+Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),
+Rendering Vorder/Rückseite, Statusliste,
 CSV-Export, Front.pdf/Back.pdf (gleiche Seitenzahl + Reihenfolge),
 Einzel-/Kombi-PDF, Duplex-Option, Logging.
 
@@ -261,3 +283,35 @@ Exit-Code ≠ 0, wenn ein Test fehlschlägt (damit der CI-Build bricht).
 
 Die Haar-Cascades liegen als eigene Dateien in `assets/cascades` und werden
 aus dem Bündel geladen (unabhängig von `cv2.data`).
+
+## 9. Tests, CI und Qualitätstechnik
+
+- **pytest-Suite** (`tests/`, 158 Tests): Parser, Matching, Foto-Pipeline,
+  Rendering (Golden Images mit Pixel-Toleranz), PDF, Status/CSV, Logging,
+  Einstellungen, Profile, Robustheit (defekte Dateien), Abbruch, DPI,
+  Theme, Vorschau-Korrektur. `python -m pytest tests/`
+- **Ruff** (Stil/echte Fehler) und **Mypy** (Typen des Kerns) laufen
+  fehlerfrei: `ruff check src tests` / `mypy`.
+- **CI** (`.github/workflows/ci.yml`): pytest + Self-Test auf **Linux und
+  Windows**, Abdeckungsbericht als Artefakt, Ruff/Mypy als Lint-Job.
+- **Build-Workflow** (`build-windows.yml`): Quell-Selftest → PyInstaller →
+  EXE-Selftest → GUI-Smoke (`--gui-smoke`, öffnet alle Fenster auch im
+  Dunkelmodus) → Screenshots (hell + dunkel) → Release bei Tags.
+- **Datenschutz**: Logs enthalten keine Namen/Dateipfade (Tests sichern
+  das ab); Beispieldaten sind durchweg erfunden.
+- **Multiprocessing**: die Foto-Verarbeitung läuft in einem Prozess-Pool
+  (spawn, wie unter Windows); `multiprocessing.freeze_support()` in
+  `build/entry.py` macht das Bündel damit kompatibel. Der Pool fällt
+  automatisch auf serielle Verarbeitung zurück, falls Prozesse nicht
+  möglich sind.
+- **Benchmark**: `build/bench_pipeline.py` erzeugt N Testpersonen und misst
+  seriell gegen parallel (Vorher/Nachher-Zeiten).
+
+## 10. Bekannte Grenzen
+
+- Echtes Windows-Rendering (Schriftschnitte, DPI 150 %) kann nur auf einem
+  echten Windows-Rechner final beurteilt werden – die Build-CI prüft den
+  GUI-Smoke unter Windows, ersetzt aber keinen Sichttest auf Win 10/11.
+- Die parallele Verarbeitung bringt auf 2-Kern-Systemen nur wenig (die
+  Gesichtserkennung nutzt dort die wenigen Kerne intern bereits); auf
+  Mehrkern-PCs sinkt die Laufzeit deutlich.

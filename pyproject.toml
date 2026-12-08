@@ -1,0 +1,33 @@
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM"]
+ignore = [
+    "E501",   # Zeilenlänge – Umbrüche nach Sinn lesen sich besser
+    "SIM105", # try/except/pass ist hier bewusst gewählt
+]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_configs = true
+check_untyped_defs = true
+no_implicit_optional = true
+# Pragmatisch: Kernmodule typisieren, GUI bleibt untypisiert (tkinter).
+files = ["src/dienstausweis"]
+
+[[tool.mypy.overrides]]
+module = "dienstausweis.gui.*"
+ignore_errors = true
+
+[tool.coverage.run]
+source = ["src/dienstausweis"]
+omit = ["*/gui/*"]
