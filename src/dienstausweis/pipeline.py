@@ -202,8 +202,8 @@ def run_generation(
                         process_photo, assigned[id(person)][0], **foto_argumente(person))
         except Exception as exc:  # z. B. kein Multiprocessing möglich -> seriell
             log.info("Prozesspool nicht verfügbar (%s) – Fotos werden seriell verarbeitet.", exc)
-            for future in futures.values():
-                future.cancel()
+            for wartend in futures.values():
+                wartend.cancel()
             pool = None
             futures = {}
 
