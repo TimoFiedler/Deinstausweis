@@ -134,3 +134,24 @@ def test_laenderbahn_lauf(settings, data_dir, tmp_path):
     assert not result.errors
     kuerzel = result.records[0].person.kuerzel
     assert kuerzel  # Abkürzungen gelesen
+
+
+def test_keine_persoenlichen_daten_im_log(settings, data_dir, tmp_path, capture_log):
+    """Harte Vorgabe: Logs enthalten keine Namen und keine Fotodateinamen."""
+    testdaten = create_test_data(tmp_path)
+    profile = create_default_profile("Datenschutz")
+    settings.output["dpi"] = 72
+
+    run_generation(
+        settings, profile, profile.active_layout(),
+        testdaten["input_dir"], testdaten["excel_path"], tmp_path / "out",
+    )
+    content = capture_log.read_text(encoding="utf-8")
+    assert content.strip()  # Log wurde überhaupt geschrieben
+    verboten = (
+        "Müller", "Anna", "Schmidt", "Tobias", "Weber", "Lisa", "Khan", "Murat",
+        "Özil", "Emre", "Weiß", "Lars", "Grün", "Sara", "Meyer", "Julia",
+        "Unbekannt_Testperson", "MÜLLER", "face_a", "face_b", "noface",
+    )
+    for name in verboten:
+        assert name not in content, f"Personenbezug im Log gefunden: {name}"

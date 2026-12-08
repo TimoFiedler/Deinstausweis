@@ -51,6 +51,22 @@ def write_xlsx():
 
 
 @pytest.fixture()
+def capture_log(data_dir: Path, monkeypatch):
+    """Frisches Logging in tmp – liefert den Pfad der Logdatei."""
+    from dienstausweis import logging_setup
+
+    monkeypatch.setattr(logging_setup, "_configured", False)
+    log = logging_setup.get_logger()
+    saved = log.handlers[:]
+    log.handlers.clear()
+    log_file = data_dir / "logs" / "dienstausweis.log"
+    logging_setup.setup_logging("DEBUG", log_dir=data_dir / "logs")
+    yield log_file
+    log.handlers.clear()
+    log.handlers.extend(saved)
+
+
+@pytest.fixture()
 def person_factory():
     """Fabrik für models.Person-Instanzen."""
 

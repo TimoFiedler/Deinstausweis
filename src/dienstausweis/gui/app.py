@@ -490,7 +490,7 @@ class MainWindow:
             filetypes=[("Profil (JSON)", "*.json")])
         if path:
             export_profile(profile, Path(path))
-            self.logger.info("Profil '%s' exportiert nach %s.", profile.name, path)
+            self.logger.info("Profil '%s' exportiert nach '%s'.", profile.name, Path(path).name)
 
     # ------------------------------------------------------------------
     # Pfade
@@ -632,7 +632,7 @@ class MainWindow:
             filetypes=[("CSV", "*.csv")])
         if path:
             export_csv(rows, path)
-            self.logger.info("Status-CSV exportiert: %s", path)
+            self.logger.info("Status-CSV exportiert: %s", Path(path).name)
 
     def _export_log(self) -> None:
         path = filedialog.asksaveasfilename(
@@ -647,7 +647,7 @@ class MainWindow:
                 log_file.read_text(encoding="utf-8", errors="replace") if log_file.is_file()
                 else self.log_text.get("1.0", "end"),
                 encoding="utf-8")
-            self.logger.info("Protokoll exportiert: %s", path)
+            self.logger.info("Protokoll exportiert: %s", Path(path).name)
         except OSError as exc:
             messagebox.showerror(APP_TITLE, f"Export fehlgeschlagen:\n{exc}")
 

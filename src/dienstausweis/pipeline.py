@@ -27,6 +27,11 @@ def _collect_photos(input_dir: Path, formats: list[str], recursive: bool) -> lis
     return sorted(photos, key=lambda p: p.name.lower())
 
 
+def _person_label(person: Person) -> str:
+    """Neutraler Personen-Bezeichner für Logs (keine Namen – Datenschutz)."""
+    return f"Person (Blatt '{person.sheet}', Zeile {person.row})"
+
+
 def run_generation(
     settings,
     profile,
@@ -49,8 +54,9 @@ def run_generation(
 
     log.info("Lauf gestartet – Profil '%s', Layout '%s' (%s).",
              profile.name, layout.name, layout.id)
-    log.info("Input-Ordner: %s | Mitarbeiter: %s | Ausgabe: %s",
-             input_dir, excel_path, output_dir)
+    # Datenschutz: nur Datei-/Ordnerkürzel protokollieren (keine vollen Pfade)
+    log.info("Input: '%s' | Mitarbeiter: '%s' | Ausgabe: '%s'",
+             Path(input_dir).name, Path(excel_path).name, Path(output_dir).name)
 
     input_dir, excel_path = Path(input_dir), Path(excel_path)
     out_cfg = settings.output
@@ -87,21 +93,23 @@ def run_generation(
     log.info("%d Fotodateien im Input-Ordner gefunden.", len(photo_files))
 
     threshold = float(settings.get("matching_threshold", 0.62))
+    foto_nr = {p: i for i, p in enumerate(photo_files, start=1)}   # neutrale Kennung
     assigned: dict[int, tuple[Path, float]] = {}   # id(person) -> (datei, score)
     used_files: set[Path] = set()
     for photo_path in photo_files:
         person, score = matching.best_match(photo_path.name, persons, threshold)
         if person is None:
             result.orphans.append(str(photo_path))
-            log.warning("Kein Excel-Eintrag für Foto '%s'.", photo_path.name)
+            log.warning("Kein Excel-Eintrag für Foto Nr. %d (%s).",
+                        foto_nr[photo_path], photo_path.suffix.lower())
             continue
         key = id(person)
         prev = assigned.get(key)
         if prev is None or score > prev[1]:
             if prev is not None:
                 used_files.discard(prev[0])
-                log.warning("Mehrere Fotos für %s – '%s' gewählt (besserer Score).",
-                            person.display_name, photo_path.name)
+                log.warning("%s: Mehrere Fotos – Nr. %d gewählt (besserer Score).",
+                            _person_label(person), foto_nr[photo_path])
             assigned[key] = (photo_path, score)
             used_files.add(photo_path)
 
@@ -126,7 +134,8 @@ def run_generation(
 
     total = max(1, len(ordered))
     for index, person in enumerate(ordered, start=1):
-        progress(index - 1, total, f"Verarbeite {person.display_name} …")
+        label = _person_label(person)
+        progress(index - 1, total, f"Verarbeite {label} …")
         record = PersonRecord(person=person)
         entry = assigned.get(id(person))
 
@@ -143,15 +152,16 @@ def run_generation(
                 dpi=dpi,
             )
             record.photo = photo_result
+            foto_text = f"Foto Nr. {foto_nr[photo_path]} ({photo_path.suffix.lower()})"
             if photo_result.status == "ok":
-                log.info("%s: Foto '%s' – %s", person.display_name, photo_path.name, photo_result.message)
+                log.info("%s: %s – %s", label, foto_text, photo_result.message)
             elif photo_result.status == "pruefen":
-                log.warning("%s: Foto '%s' – %s", person.display_name, photo_path.name, photo_result.message)
+                log.warning("%s: %s – %s", label, foto_text, photo_result.message)
             else:
-                log.error("%s: Foto '%s' – %s", person.display_name, photo_path.name, photo_result.message)
+                log.error("%s: %s – %s", label, foto_text, photo_result.message)
         else:
             record.photo = None
-            log.warning("%s: Kein Foto gefunden – Karte ohne Foto.", person.display_name)
+            log.warning("%s: Kein Foto gefunden – Karte ohne Foto.", label)
 
         photo_img = record.photo.image if record.photo else None
         try:
@@ -223,7 +233,7 @@ def run_generation(
         rows = status_mod.build_status_rows(result)
         csv_path = status_mod.export_csv(rows, target_dir / out_cfg.get("status_filename", "Status.csv"))
         result.output_files.append(csv_path)
-        log.info("Status-CSV geschrieben: %s", csv_path)
+        log.info("Status-CSV geschrieben: %s", Path(csv_path).name)
 
     elapsed = time.time() - t0
     log.info("Lauf beendet in %.1f s: %d Karten (%d ok, %d prüfen, %d ohne Foto), "
