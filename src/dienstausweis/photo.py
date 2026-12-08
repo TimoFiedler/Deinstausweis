@@ -169,11 +169,15 @@ def process_photo(
     face_fill_ratio: float = 0.70,
     dpi: int = 300,
     target_px: tuple[int, int] | None = None,
+    crop_offset: tuple[float, float] = (0.0, 0.0),
+    crop_zoom: float = 1.0,
 ) -> PhotoResult:
     """Erkennt Gesicht/Augen und schneidet das Foto formatgenau zu.
 
     window_w_mm/window_h_mm: Foto-Fenster auf der Karte (definiert das
     Seitenverhältnis). eye_height_ratio: Augenhöhe als Anteil der Foto-Höhe.
+    crop_offset: manuelle Korrektur (x/y als Anteil der Ausschnittsgröße).
+    crop_zoom: > 1 = näher heran (kleinerer Ausschnitt), < 1 = weiter raus.
     """
     result = PhotoResult(source_path=str(source))
     try:
@@ -182,6 +186,7 @@ def process_photo(
             window_w_mm=window_w_mm, window_h_mm=window_h_mm,
             eye_height_ratio=eye_height_ratio, head_margin_mm=head_margin_mm,
             face_fill_ratio=face_fill_ratio, dpi=dpi, target_px=target_px,
+            crop_offset=crop_offset, crop_zoom=crop_zoom,
         )
     except Exception as exc:  # Sicherheitsnetz: nie einen Lauf abbrechen
         result.status = "error"
@@ -201,6 +206,8 @@ def _process_photo_impl(
     face_fill_ratio: float,
     dpi: int,
     target_px: tuple[int, int] | None,
+    crop_offset: tuple[float, float] = (0.0, 0.0),
+    crop_zoom: float = 1.0,
 ) -> PhotoResult:
     try:
         pil_img = load_image(source)
@@ -268,12 +275,15 @@ def _process_photo_impl(
             eye_height_ratio=eye_height_ratio,
             head_margin_mm=head_margin_mm,
             face_fill_ratio=face_fill_ratio,
+            offset_x=crop_offset[0], offset_y=crop_offset[1], zoom=crop_zoom,
         )
     else:
         result.status = "pruefen"
         result.message = ("Kein Gesicht erkannt – sauberer Mittelschnitt. Bitte Ergebnis "
                           "prüfen; für bessere Treffer frontal beleuchtete Passfotos verwenden.")
-        cropped = _center_crop(img, window_w_mm, window_h_mm)
+        cropped = _center_crop(img, window_w_mm, window_h_mm,
+                              offset_x=crop_offset[0], offset_y=crop_offset[1],
+                              zoom=crop_zoom)
 
     # Auf Zielgröße bringen
     if target_px is None:
@@ -298,12 +308,17 @@ def _crop_by_geometry(
     eye_height_ratio: float,
     head_margin_mm: float,
     face_fill_ratio: float,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+    zoom: float = 1.0,
 ) -> np.ndarray:
     """Zuschnitt: Augen exakt auf eye_height_ratio, Kopf mittig, Format fix.
 
     Maßstabs-Anker: Das Fenster ist window_h_mm hoch. Konkurrierende Regeln
     (Gesichtsfüllung, Kopfabstand, Kinn sichtbar) werden über das Maximum
     vereinigt; die Augenhöhe wird durch die Positionierung exakt erfüllt.
+    offset_x/offset_y (Anteil der Ausschnittsgröße) und zoom (>1 = näher)
+    erlauben die manuelle Nachkorrektur.
     """
     aspect = window_w_mm / max(window_h_mm, 0.01)
 
@@ -319,27 +334,33 @@ def _crop_by_geometry(
     # 3) Kinn muss sichtbar bleiben.
     h_chin = (face_bottom - eye_mid[1]) / max(1.0 - eye_height_ratio, 0.05)
 
-    crop_h = max(h_fill, h_head, h_chin)
+    crop_h = max(h_fill, h_head, h_chin) / max(zoom, 0.1)
     crop_w = crop_h * aspect
 
     # Augenlinie exakt auf Zielhöhe, Kopf/Gesicht horizontal zentriert
     crop_top = eye_mid[1] - eye_height_ratio * crop_h
     crop_left = eye_mid[0] - crop_w / 2.0
 
+    # Manuelle Nachkorrektur
+    crop_left += offset_x * crop_w
+    crop_top += offset_y * crop_h
+
     return _crop_with_padding(img, crop_left, crop_top, crop_w, crop_h)
 
 
-def _center_crop(img: np.ndarray, window_w_mm: float, window_h_mm: float) -> np.ndarray:
+def _center_crop(img: np.ndarray, window_w_mm: float, window_h_mm: float,
+                 offset_x: float = 0.0, offset_y: float = 0.0,
+                 zoom: float = 1.0) -> np.ndarray:
     """Sauberer Mittelschnitt mit dem Seitenverhältnis des Foto-Fensters."""
     ih, iw = img.shape[:2]
     aspect = window_w_mm / max(window_h_mm, 0.01)
-    crop_h = float(ih)
+    crop_h = float(ih) / max(zoom, 0.1)
     crop_w = crop_h * aspect
     if crop_w > iw:
-        crop_w = float(iw)
+        crop_w = float(iw) / max(zoom, 0.1)
         crop_h = crop_w / aspect
-    left = (iw - crop_w) / 2.0
-    top = (ih - crop_h) / 2.0
+    left = (iw - crop_w) / 2.0 + offset_x * crop_w
+    top = (ih - crop_h) / 2.0 + offset_y * crop_h
     return _crop_with_padding(img, left, top, crop_w, crop_h)
 
 

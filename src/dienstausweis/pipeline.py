@@ -152,6 +152,8 @@ def run_generation(
         if entry is not None:
             photo_path = entry[0]
             record.photo_path = str(photo_path)
+            # Gespeicherte manuelle Zuschnittkorrekturen (Vorschau-Fenster)
+            override = (settings.get("crop_overrides") or {}).get(photo_path.name) or {}
             photo_result = process_photo(
                 photo_path,
                 window_w_mm=win_w,
@@ -160,6 +162,9 @@ def run_generation(
                 head_margin_mm=float(pw.get("head_margin_mm", 3.0)),
                 face_fill_ratio=float(pw.get("face_fill_ratio", 0.70)),
                 dpi=dpi,
+                crop_offset=(float(override.get("offset_x", 0.0)),
+                             float(override.get("offset_y", 0.0))),
+                crop_zoom=float(override.get("zoom", 1.0)),
             )
             record.photo = photo_result
             foto_text = f"Foto Nr. {foto_nr[photo_path]} ({photo_path.suffix.lower()})"

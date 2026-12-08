@@ -316,6 +316,8 @@ class MainWindow:
         self.status_tree.configure(yscrollcommand=scroll.set)
         self.status_tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
+        self.status_tree.bind("<ButtonRelease-1>", self._on_status_click, add=True)
+        Tooltip(self.status_tree, "Klick auf eine Zeile zeigt Foto, Zuschnitt und Karte.")
         status_btns = ttk.Frame(status_frame)
         status_btns.pack(fill="x", pady=(8, 2))
         ttk.Button(status_btns, text="CSV exportieren ↓",
@@ -754,6 +756,29 @@ class MainWindow:
         except OSError as exc:
             messagebox.showerror(APP_TITLE, f"Export fehlgeschlagen:\n{exc}")
 
+    def _on_status_click(self, event) -> None:
+        """Klick auf eine Statuszeile öffnet die Vorschau (Foto/Crop/Karte)."""
+        item = self.status_tree.identify_row(event.y)
+        if not item or self.last_result is None:
+            return
+        index = self.status_tree.index(item)
+        records = self.last_result.records
+        if 0 <= index < len(records):
+            self._open_preview(records[index])
+        else:
+            messagebox.showinfo(
+                APP_TITLE,
+                "Dieses Foto hat keinen Eintrag in der Mitarbeiter.xlsx –\n"
+                "für Fremdfotos gibt es keine Karten-Vorschau.")
+
+    def _open_preview(self, record) -> None:
+        from .preview import PreviewDialog
+
+        profile = self._current_profile()
+        if not profile:
+            return
+        PreviewDialog(self.root, record, profile.active_layout(), self.settings)
+
     def _open_output_dir(self) -> None:
         """Öffnet den Ausgabe-Ordner im Explorer."""
         ziel = str(self.settings.output.get("target_dir") or "").strip()
@@ -974,6 +999,23 @@ def gui_smoke() -> int:
         root.update()
         st.close()
 
+        # Vorschau-Fenster (Foto/Crop/Karte) mit Beispieldaten durchlaufen
+        from ..models import Person, PersonRecord
+        from ..photo import process_photo
+        from .preview import PreviewDialog
+
+        probe = PersonRecord(
+            person=Person(nachname="Beispiel", vorname="Test", zugehoerigkeit="Musterbereich"),
+            photo_path=str(paths.faces_dir() / "face_a.jpg"))
+        probe.photo = process_photo(probe.photo_path, window_w_mm=27, window_h_mm=36, dpi=96)
+        prev = PreviewDialog(root, probe, win.profiles[0].active_layout(), settings)
+        root.update()
+        prev._neu_berechnen()
+        root.update()
+        prev._speichern()
+        root.update()
+        prev.close()
+
         root.update()
         win.log_text.configure(state="normal")
         win.log_text.insert("end", "GUI-Smoke ok\n", "INFO")
@@ -982,7 +1024,7 @@ def gui_smoke() -> int:
         root.deiconify()
         root.update()
 
-        # Screenshot (Windows/macOS) für die Dokumentation
+        # Screenshots (Windows/macOS) für die Dokumentation: hell + dunkel
         try:
             import sys as _sys
 
@@ -991,6 +1033,12 @@ def gui_smoke() -> int:
 
                 ImageGrab.grab().save("gui_smoke.png")
                 print("Screenshot gespeichert: gui_smoke.png")
+                apply_theme(root, {**ui, **PRESETS["dunkel"]})
+                root.update()
+                ImageGrab.grab().save("gui_smoke_dark.png")
+                print("Screenshot gespeichert: gui_smoke_dark.png")
+                apply_theme(root, ui)
+                root.update()
         except Exception:
             pass
 

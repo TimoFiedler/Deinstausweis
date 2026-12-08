@@ -82,6 +82,7 @@ DEFAULTS: dict[str, Any] = {
     "matching_threshold": 0.62,      # Mindest-Score für Dateiname -> Person
     "sort_order": "name",            # name | dateiname | excel
     "window_geometry": "",           # zuletzt gewählte Fenstergröße/-position
+    "crop_overrides": {},            # manuelle Zuschnittkorrekturen: Dateiname -> {offset_x, offset_y, zoom}
     "resolve_abbreviations": True,   # Abkürzungen als Klartext anzeigen
     "column_synonyms": DEFAULT_COLUMN_SYNONYMS,
     "flex_labels": DEFAULT_FLEX_LABELS,
