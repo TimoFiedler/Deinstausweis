@@ -3,6 +3,49 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.4.0] – 2026-12-07
+
+Vollversion: Darstellung, Barrierefreiheit, Konfigurator-Komfort und
+geprüfte Qualität – ohne Änderung an Formaten und Ausgabequalität.
+
+### Neu
+
+- **Kontrast nach WCAG AA**: Alle Textfarb-Paare beider Farbschemata werden
+  automatisch geprüft (`build/check_contrast.py`, auch in der CI); neun
+  Verstöße wurden behoben (u. a. waren Titel im Dunkelmodus kaum lesbar).
+  Neue einzeln konfigurierbare Farben: „Titeltext“ und „Akzent (Text/Links)“.
+- **Windows-Hochkontrastmodus**: Im Hochkontrast verwendet die Oberfläche
+  ausschließlich Windows-Systemfarben und bleibt in jedem gewählten Schema
+  lesbar.
+- **Undo/Redo im Layout-Konfigurator** (Strg+Z, Strg+Y, 50 Schritte) für
+  alle Änderungen inklusive Ziehen per Maus.
+- **Raster & Einrasten im Konfigurator**: optionales 5-mm-Raster in der
+  Vorschau, Elemente rasten beim Ziehen auf 1 mm ein.
+- **Versionsfeld in Profil-/Layout-JSONs** (`schema_version`) mit
+  Migrationsstelle für künftige Formate; alte Dateien laden unverändert.
+
+### Verbessert
+
+- **Kontrast und Lesbarkeit**: Erfolgsgrün, Gefahrenrot und Akzentblau sind
+  auf allen Flächen kontraststark; Titel, Statuszeile und Schaltflächen
+  folgen dem Farbschema (auch Tooltips, Combobox-Auswahlliste,
+  deaktivierte Zustände, Fokusring).
+- **Statusübersicht**: Zebrastreifen im Dunkelmodus korrekt, die Auswahl
+  ist immer sichtbar.
+- **Kleine Bildschirme**: Fenstergrößen passen sich an (auch 1366×768
+  vollständig bedienbar), Mindestgrößen gesenkt.
+- **Gleiche Namen**: Zwei Personen mit identischem Namen erhalten jetzt
+  verschiedene Fotos (vorher blieb eine Person ohne Foto) – gefunden durch
+  einen neuen Test.
+- **GUI-Smoke**: prüft alle Fenster in Hell UND Dunkel sowie simuliert bei
+  150 % Skalierung; zusätzlich Linux-GUI-Smoke unter Xvfb in der CI.
+
+### Dokumentation
+
+- **Troubleshooting** (SmartScreen/Defender, Laufzeitfehler, Schreibrechte,
+  Fotozuordnung) und **Release-Check** (Prüfbericht mit offenen Punkten
+  und Checkliste für manuelle Windows-Tests).
+
 ## [1.3.0] – 2026-12-07
 
 Qualitätsoffensive: Bedienung, Robustheit, Performance, Tests und Doku –

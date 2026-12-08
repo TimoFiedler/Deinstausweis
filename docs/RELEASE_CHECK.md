@@ -21,6 +21,16 @@ als erledigt dargestellt.
   GUI-Prüfungen laufen ausschließlich über die CI (Windows + Linux/Xvfb);
   Sichtprüfung durch den Entwickler bleibt erforderlich (siehe Ende).
 
+## Endergebnis der Runde
+
+- pytest: **175 Tests grün** · Self-Test: **23/23** · ruff/mypy: ohne Befund
+- **CI komplett grün**: Lint (inkl. Kontrastprüfung), Tests auf ubuntu-latest
+  und windows-latest, GUI-Smoke unter Linux/Xvfb (alle Fenster, hell + dunkel
+  + simuliert 150 %), Windows-EXE-Build mit EXE-Selftest und GUI-Smoke.
+- Zusätzlich bei der Arbeit gefunden und behoben: bei zwei Personen mit
+  identischem Namen erhielt nur eine Person ein Foto (Zuordnung bevorzugt
+  jetzt die noch unversorgte Person).
+
 ## Mängelliste
 
 | # | Bereich | Befund | Fix | Verifikation |
