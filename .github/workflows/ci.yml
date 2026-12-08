@@ -31,6 +31,9 @@ jobs:
       - name: Mypy (Typen)
         run: mypy
 
+      - name: Kontrastprüfung (WCAG AA)
+        run: python build/check_contrast.py
+
   test:
     name: Tests (${{ matrix.os }})
     strategy:

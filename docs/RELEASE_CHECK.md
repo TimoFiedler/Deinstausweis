@@ -1,0 +1,87 @@
+# Release-Check – Dienstausweis-Generator (Vollversion)
+
+Arbeitsdokument der Vollversion-Runde („Qualitätsoffensive II“): jede Zeile ist
+ein Befund aus der Bestandsaufnahme, der zugehörige Fix und die Verifikation.
+**Nicht verifizierbare Punkte stehen ausdrücklich am Ende** – sie werden nicht
+als erledigt dargestellt.
+
+> **Hinweis zur Versionierung:** Der Auftrag nennt „Release 1.1.0“; im
+> Repository existieren die Tags v1.0.0–v1.3.0 bereits (aktueller Stand der
+> Hauptentwicklung). Eine Versionsnummer darf nicht sinken, deshalb wird die
+> Vollversion als **v1.4.0** veröffentlicht. Ebenso gilt: In dieser Umgebung
+> ist ausschließlich der Arena-Branch `arena/2b1453bc-deinstausweis` pushbar –
+> die Auslieferung erfolgt über Pull Request + Tag, ein direkter Push nach
+> `main` ist hier technisch nicht möglich.
+
+## Bestandsaufnahme (Baseline)
+
+- pytest: 158 Tests grün · Self-Test: 23/23 · ruff/mypy: ohne Befund
+- Build-Windows-Workflow inkl. EXE-Selftest + GUI-Smoke + Screenshots: grün
+- Lokal in dieser Umgebung: **kein tkinter, kein Xvfb, kein root** –
+  GUI-Prüfungen laufen ausschließlich über die CI (Windows + Linux/Xvfb);
+  Sichtprüfung durch den Entwickler bleibt erforderlich (siehe Ende).
+
+## Mängelliste
+
+| # | Bereich | Befund | Fix | Verifikation |
+|---|---------|--------|-----|--------------|
+| 1 | Kontrast | Keine automatische Prüfung der Farbpaare; mehrere Paare unter WCAG AA (z. B. „success“-Grün #16A34A auf Weiß ≈ 3,3:1) | `build/check_contrast.py` berechnet alle Textpaare aus `theme.py` (Hell + Dunkel), Palette nachgezogen; Prüfung in CI + pytest | `python build/check_contrast.py` → Exit 0; `tests/test_kontrast.py` grün |
+| 2 | Hochkontrast | Windows-Hochkontrastmodus wird nicht erkannt; eigene Farben würden Systemfarben überdecken | `theme.system_high_contrast()`; `apply_theme` nutzt im Hochkontrast-Modus ausschließlich Systemfarben (keine Custom-Palette) | Unit-Test der Erkennung; Verhalten dokumentiert |
+| 3 | Theme | Fehlende Zustände: Hover/Pressed/Disabled/Focus für Buttons, Scrollbars, Notebook-Reiter, Radiobutton/Checkbutton, Combobox-Liste, Treeview-Selektion, Tooltip-Farben fix hell | ttk-Style-Maps ergänzt (`active`/`disabled`/`focus`/`selected`), Popdown-Listbox, Treeview-Tags, Scrollbar-Pfeile, Notebook-Tab, Tooltips themegesteuert | `tests/test_theme.py` erweitert (Style-Maps vorhanden), Kontrasttest deckt neue Paare ab |
+| 4 | Kleine Bildschirme | Hauptfenster (1020×900) und Konfigurator (1240×760) überschreiten 1366×768 in der Höhe; Mindestgrößen knapp | Standardgeometrie an Bildschirmgröße kappen (max. Bildschirm − 60 px), Mindestgrößen gesenkt wo nötig, Fenster skalieren mit Scrollbereich | `tests/test_dpi.py` (Geometrie-Helfer), CI-GUI-Smoke |
+| 5 | Konfigurator | Kein Undo/Redo, kein Raster/Einrasten | Befehlsspeicher (Undo/Redo, Strg+Z/Strg+Y + Schaltflächen), Einrasten auf 1-mm-Raster (umschaltbar, standardmäßig an) | GUI-Smoke bedient Undo/Redo; Verhalten im Handbuch |
+| 6 | Migration | Keine Versionsfeld-Migration für Profil-/Layout-JSONs | `schema_version` in Profil-/Layout-JSON; Laden ohne Feld bleibt möglich (wird als Version 1 gelesen), Migration + Tests | `tests/test_profiles_io.py` (alte + neue Dateien) |
+| 7 | Foto-Randfälle | CMYK/Graustufen/EXIF/Miniaturbilder werden über `load_image` zwar konvertiert, aber nicht automatisch getestet | Tests für CMYK, L, EXIF-Rotation, sehr kleine Bilder, defekte Dateien, RGBA | `tests/test_photo.py` erweitert |
+| 8 | Excel-Randfälle | Zahlen als Text, Doppelnamen ohne explizite Regressionstests | Tests ergänzt (Zahlen als Text, zwei Personen gleichen Namens) | `tests/test_excel_parser.py`, `tests/test_matching.py` |
+| 9 | GUI-Smoke | Öffnet zwar alle Fenster, aber nur in einem Theme und einer Skalierung; Screenshots nur Hauptfenster | Smoke erweitert: Hell + Dunkel, zwei Skalierungen (100 %/150 % simuliert via `tk scaling`), Screenshots je Fenster als Artefakt | CI-Workflow „Build Windows EXE“ + neuer Linux-Xvfb-Job in `ci.yml` |
+| 10 | CI | Kein Kontrasttest, kein Linux-GUI-Smoke | `ci.yml`: Kontrast-Job + Xvfb-GUI-Smoke auf ubuntu-latest (tk + xvfb), Windows bleibt erhalten | CI grün |
+| 11 | Doku | Kein Troubleshooting (SmartScreen/Defender, VC-Runtime, Schreibrechte) | `docs/TROUBLESHOOTING.md` + Verlinkung in README | Datei vorhanden, README verlinkt |
+| 12 | Sonstiges | Keine offenen TODO/FIXME im Code (geprüft) | – | `grep -rn "TODO\|FIXME" src/` leer |
+
+## Performance (Vorher/Nachher)
+
+Benchmark: `build/bench_pipeline.py --photos 200 --dpi 150` (200 erfundene
+Personen, 2-Kern-Sandbox):
+
+| Lauf | Laufzeit | ms/Person |
+|---|---|---|
+| Vorher (seriell, Stand v1.2.x) | 67,7 s | 338 |
+| Nachher (Prozess-Pool, Stand v1.3.0) | 60,1 s | 300 |
+
+Einordnung: Auf 2 Kernen ist der Gewinn klein, weil OpenCV die Gesichts-
+erkennung intern bereits parallelisiert (gemessen: 2 cv2-Threads ≈ 1,86×
+gegenüber 1 Thread). Der Pool skaliert mit der Kernzahl; ein Messwert auf
+einem 8-Kern-PC steht aus (siehe offene Punkte).
+
+## Offene bzw. nicht verifizierbare Punkte
+
+- [ ] **Echtes Windows-Rendering** (Schriftschnitte, Fensterrahmen, echte
+  DPI-Skalierung 125/150/200 %, Windows 10 + 11): nur über CI-Windows-Smoke
+  (windows-latest, 100 %) und simulierte Skalierung abgesichert – kein
+  Sichttest auf echter Hardware möglich. **Vom Entwickler manuell prüfen.**
+- [ ] **Hochkontrastmodus unter Windows**: Erkennung + Verhalten sind
+  implementiert und unit-geprüft; die tatsächliche Darstellung im
+  Windows-Hochkontrastmodus wurde nicht gesehen. **Manuell prüfen.**
+- [ ] **EXE-Startzeit**: Mechanismus unverändert (lazy GUI-Importe), aber
+  keine gemessene Startzeit auf Windows-Hardware verfügbar.
+- [ ] **Performance auf Mehrkern-PCs**: Trend begründet (cv2 nutzt wenige
+  Kerne intern), Messung auf 8+ Kernen fehlt (Sandbox hat 2).
+
+## Checkliste für den manuellen Windows-Test (Win 10/11, 100 % + 150 %)
+
+- [ ] Start der EXE, Fenster vollständig sichtbar (auch 1366×768)
+- [ ] Hell/Dunkel: Voreinstellung „system“ folgt der Windows-Einstellung;
+      alle Fenster (Hauptfenster, Konfigurator, Einstellungen, Self-Test,
+      Vorschau, Namensabfrage) in beiden Modi fehlerfrei lesbar
+- [ ] Hochkontrastmodus aktivieren → Oberfläche bleibt lesbar (Systemfarben)
+- [ ] DPI 150 %: keine abgeschnittenen Beschriftungen, keine unscharfen
+      Bedienelemente, Scrollen im Hauptbereich funktioniert
+- [ ] Lauf mit 10+ Fotos: Fortschritt, Restzeit, Abbrechen (keine halben Dateien)
+- [ ] Vorschau + Zuschnittkorrektur (Verschieben/Zoom, Speichern, Neuer Lauf)
+- [ ] Konfigurator: Undo/Redo (Strg+Z/Strg+Y), Einrasten, Drag & Drop,
+      Speichern + Übernehmen; Rückseite FLEX/LÄNDERBAHN
+- [ ] PDF Front/Back identisch zu v1.3.0 (Duplex, Schnittmarken, Seitenmaß)
+- [ ] CSV-Export unverändert (Semikolon, UTF-8-BOM)
+- [ ] Self-Test-Button: 23/23
+- [ ] Nach dem Lauf: „Ausgabeordner öffnen“, Fensterposition beim Neustart
+- [ ] SmartScreen-Hinweis beim ersten Start der EXE (siehe TROUBLESHOOTING.md)

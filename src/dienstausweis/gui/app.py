@@ -138,10 +138,10 @@ class MainWindow:
         titles.pack(side="left")
         t1 = tk.Label(titles, text="DIENSTAUSWEIS",
                       font=(family, 20, "bold"))
-        t1.ui_key, t1.ui_fg = "surface", "primary"
+        t1.ui_key, t1.ui_fg = "surface", "title"
         t1.pack(anchor="w")
         t2 = tk.Label(titles, text="Ausweis-Generator", font=(family, 12, "bold"))
-        t2.ui_key, t2.ui_fg = "surface", "primary"
+        t2.ui_key, t2.ui_fg = "surface", "title"
         t2.pack(anchor="w")
         t3 = tk.Label(titles,
                       text="Fotos und Mitarbeiterdaten in druckfertige Ausweise verwandeln.",
@@ -292,7 +292,7 @@ class MainWindow:
         kopf.pack(fill="x")
         titel = tk.Label(kopf, text="Ergebnisse",
                          font=(ui.get("family", family), 11, "bold"))
-        titel.ui_key, titel.ui_fg = "surface", "primary"
+        titel.ui_key, titel.ui_fg = "surface", "title"
         titel.pack(side="left")
         self.open_out_btn = ttk.Button(kopf, text="Ausgabeordner öffnen ↗",
                                        command=self._open_output_dir)
@@ -317,6 +317,7 @@ class MainWindow:
         self.status_tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
         self.status_tree.bind("<ButtonRelease-1>", self._on_status_click, add=True)
+        self.status_tree.bind("<<TreeviewSelect>>", self._on_tree_select, add=True)
         Tooltip(self.status_tree, "Klick auf eine Zeile zeigt Foto, Zuschnitt und Karte.")
         status_btns = ttk.Frame(status_frame)
         status_btns.pack(fill="x", pady=(8, 2))
@@ -366,7 +367,7 @@ class MainWindow:
         ui = theme_mod.CURRENT_UI
         label = tk.Label(parent, text=text,
                          font=(ui.get("font_family", "Segoe UI"), 11, "bold"))
-        label.ui_key, label.ui_fg = "surface", "primary"
+        label.ui_key, label.ui_fg = "surface", "title"
         label.pack(anchor="w")
 
     def _labeled_combo(self, parent, caption: str, column: int, on_select):
@@ -682,8 +683,7 @@ class MainWindow:
         for index, row in enumerate(rows):
             tags = ("odd",) if index % 2 else ("even",)
             self.status_tree.insert("", "end", values=row, tags=tags)
-        self.status_tree.tag_configure("odd", background="#F8FAFC")
-        self.status_tree.tag_configure("even", background="#FFFFFF")
+        self._configure_status_tags()
         self.progress_label.configure(
             text="Generierung abgebrochen – keine Ausgabedateien geschrieben.")
         self.status_pill.set("bereit")
@@ -698,8 +698,7 @@ class MainWindow:
         for index, row in enumerate(rows):
             tags = ("odd",) if index % 2 else ("even",)
             self.status_tree.insert("", "end", values=row, tags=tags)
-        self.status_tree.tag_configure("odd", background="#F8FAFC")
-        self.status_tree.tag_configure("even", background="#FFFFFF")
+        self._configure_status_tags()
 
         summary = (f"Fertig: {len(result.records)} Karten – "
                    f"{result.ok_count} ok, {result.pruefen_count} prüfen, "
@@ -830,6 +829,38 @@ class MainWindow:
             return
         LayoutConfigurator(self.root, profile, self.settings)
 
+    def _configure_status_tags(self) -> None:
+        """Zebrastreifen der Status-Tabelle themegerecht färben.
+
+        Die Selektion bekommt einen eigenen Tag, der über den Zebratags liegt –
+        so ist die Auswahl IMMER sichtbar (auch im Dunkelmodus).
+        """
+        from . import theme as theme_mod
+
+        ui = theme_mod.CURRENT_UI
+        try:
+            from .theme import _shade
+
+            self.status_tree.tag_configure("odd", background=_shade(ui["surface"], 0.955))
+            self.status_tree.tag_configure("even", background=ui["surface"])
+            self.status_tree.tag_configure(
+                "ausgewaehlt", background=ui["accent"],
+                foreground=ui.get("on_primary", "#FFFFFF"))
+        except Exception:
+            pass
+
+    def _on_tree_select(self, _event=None) -> None:
+        """Selektions-Tag auf die gewählten Zeilen legen (sichtbare Auswahl)."""
+        alle = self.status_tree.get_children()
+        try:
+            if alle:
+                self.status_tree.tag_remove("ausgewaehlt", *alle)
+            gewaehlt = self.status_tree.selection()
+            if gewaehlt:
+                self.status_tree.tag_add("ausgewaehlt", *gewaehlt)
+        except Exception:
+            pass
+
     def _open_selftest(self) -> None:
         from .dialogs import SelfTestDialog
 
@@ -844,6 +875,8 @@ class MainWindow:
         except Exception:
             pass
         self.status_pill.set(self.status_pill._state)
+        self._configure_status_tags()
+        self._on_tree_select()
 
     @staticmethod
     def _luminance(color: str) -> float:
