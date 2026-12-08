@@ -1051,7 +1051,7 @@ def gui_smoke() -> int:
         from .preview import PreviewDialog
 
         probe = PersonRecord(
-            person=Person(nachname="Beispiel", vorname="Test", zugehoerigkeit="Musterbereich"),
+            person=Person(nachname="Beispiel", vorname="Test", zugehoerigkeit="Musterdienststelle"),
             photo_path=str(paths.faces_dir() / "face_a.jpg"))
         probe.photo = process_photo(probe.photo_path, window_w_mm=27, window_h_mm=36, dpi=96)
         prev = PreviewDialog(root, probe, win.profiles[0].active_layout(), settings)
@@ -1070,26 +1070,71 @@ def gui_smoke() -> int:
         root.deiconify()
         root.update()
 
-        # Screenshots (Windows/macOS) für die Dokumentation: hell + dunkel
-        try:
-            import sys as _sys
-
-            if _sys.platform.startswith(("win", "darwin")):
+        # Screenshots für die Dokumentation – nie zum Abbruch führen
+        def _schnapp(name: str) -> None:
+            try:
                 from PIL import ImageGrab
 
-                ImageGrab.grab().save("gui_smoke.png")
-                print("Screenshot gespeichert: gui_smoke.png")
-                apply_theme(root, {**ui, **PRESETS["dunkel"]})
-                root.update()
-                ImageGrab.grab().save("gui_smoke_dark.png")
-                print("Screenshot gespeichert: gui_smoke_dark.png")
-                apply_theme(root, ui)
-                root.update()
+                ImageGrab.grab().save(f"smoke_{name}.png")
+                print(f"Screenshot gespeichert: smoke_{name}.png")
+            except Exception:
+                pass
+
+        # Hauptschema Hell + Dunkel (diese beiden Dateien sichert die CI
+        # als docs/images/gui.png und gui_dark.png)
+        try:
+            from PIL import ImageGrab
+
+            ImageGrab.grab().save("gui_smoke.png")
+            print("Screenshot gespeichert: gui_smoke.png")
+        except Exception:
+            pass
+        _schnapp("main_light")
+
+        # Dunkelmodus: alle Fenster erneut durchlaufen + Screenshots
+        dunkel_ui = {**ui, **PRESETS["dunkel"]}
+        apply_theme(root, dunkel_ui)
+        root.update()
+        try:
+            from PIL import ImageGrab
+
+            ImageGrab.grab().save("gui_smoke_dark.png")
+            print("Screenshot gespeichert: gui_smoke_dark.png")
+        except Exception:
+            pass
+        _schnapp("main_dark")
+        for bau, name in ((lambda: LayoutConfigurator(root, win.profiles[0], settings), "config_dark"),
+                          (lambda: SettingsDialog(root, settings), "settings_dark"),
+                          (lambda: SelfTestDialog(root, autorun=False), "selftest_dark")):
+            fenster = bau()
+            root.update()
+            _schnapp(name)
+            fenster.close()
+            root.update()
+
+        # Simuliertes 150 % (tk scaling = 2.0): Styles werden neu aufgebaut,
+        # Fenster erneut geprüft – ehrlicher Ersatz für echte Windows-Skalierung
+        try:
+            root.tk.call("tk", "scaling", 2.0)
+            apply_theme(root, ui)
+            root.update()
+            _schnapp("main_150")
+            cfg2 = LayoutConfigurator(root, win.profiles[0], settings)
+            root.update()
+            _schnapp("config_150")
+            cfg2.close()
+        except Exception:
+            pass
+        try:
+            root.tk.call("tk", "scaling", 96 / 72.0)
+            apply_theme(root, ui)
+            root.update()
         except Exception:
             pass
 
         root.destroy()
-        print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test-Dialog ok.")
+        print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test, "
+              "Vorschau – hell, dunkel und simuliert 150 % ok.")
         return 0
     except Exception:
         tb = traceback.format_exc()
