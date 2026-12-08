@@ -1024,6 +1024,17 @@ def gui_smoke() -> int:
 
         cfg = LayoutConfigurator(root, win.profiles[0], settings)
         root.update()
+        # Undo/Redo, Einrasten und Raster bedienen (darf nicht werfen)
+        cfg.snap_var.set(False)
+        cfg._add_element()
+        root.update()
+        cfg.undo()
+        root.update()
+        cfg.redo()
+        root.update()
+        cfg._del_element()
+        cfg.undo()
+        root.update()
         cfg.close()
 
         dlg = SettingsDialog(root, settings)
