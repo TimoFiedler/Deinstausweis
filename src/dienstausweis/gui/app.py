@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 import tkinter as tk
 import traceback
 from pathlib import Path
@@ -211,10 +212,16 @@ class MainWindow:
         # (in _refresh_theme zugewiesen)
         self.progress = ttk.Progressbar(prog_row, mode="determinate")
         self.progress.pack(fill="x", pady=(10, 6))
-        self.progress_label = tk.Label(prog_row, text=PHASE_READY,
+        phase_row = tk.Frame(prog_row, bg=ui["primary"])
+        phase_row.ui_key = "primary"
+        phase_row.pack(fill="x")
+        self.progress_label = tk.Label(phase_row, text=PHASE_READY,
                                        font=(family, 9), anchor="w")
         self.progress_label.ui_key, self.progress_label.ui_fg = "primary", "on_primary"
-        self.progress_label.pack(fill="x")
+        self.progress_label.pack(side="left", fill="x", expand=True)
+        self.cancel_btn = ttk.Button(phase_row, text="Abbrechen", state="disabled",
+                                     command=self._cancel_generation)
+        self.cancel_btn.pack(side="right", padx=(12, 0))
 
         # --- Weitere Werkzeuge ------------------------------------------
         tools = tk.Frame(self._main, bg=ui["background"])
@@ -552,9 +559,12 @@ class MainWindow:
         self._save_paths()
         layout = profile.active_layout()
         self.generate_btn.configure(state="disabled")
+        self.cancel_btn.configure(state="normal")
         self.status_pill.set("arbeit")
         self.progress["value"] = 0
         self.progress_label.configure(text=PHASE_EXCEL)
+        self._run_started = time.time()
+        self._cancel_event = threading.Event()
         self._update_status_bar(f"Verarbeite mit Profil '{profile.name}', Layout '{layout.name}' …")
         self.logger.info("Oberfläche: Lauf gestartet (Profil '%s', Layout '%s').",
                          profile.name, layout.name)
@@ -566,7 +576,8 @@ class MainWindow:
             try:
                 result = run_generation(
                     self.settings, profile, layout, input_dir, excel_path, out_dir,
-                    logger=self.logger, progress_cb=progress)
+                    logger=self.logger, progress_cb=progress,
+                    cancel_event=self._cancel_event)
                 self._progress_queue.put(("done", result, ""))
             except Exception as exc:  # pragma: no cover - Sicherheitsnetz
                 self.logger.error("Lauf fehlgeschlagen: %s", exc)
@@ -584,6 +595,38 @@ class MainWindow:
         if message.startswith("Verarbeite"):
             return PHASE_FOTOS
         return message or ""
+
+    def _cancel_generation(self) -> None:
+        """Bittet den laufenden Thread um sauberen Abbruch."""
+        if getattr(self, "_cancel_event", None) is not None:
+            self._cancel_event.set()
+        self.cancel_btn.configure(state="disabled")
+        self.progress_label.configure(text="Abbruch läuft – bitte kurz warten …")
+        self.logger.info("Oberfläche: Abbruch angefordert.")
+
+    @staticmethod
+    def _format_eta(seconds: float) -> str:
+        seconds = max(0, int(round(seconds)))
+        if seconds >= 60:
+            return f"Restzeit ca. {seconds // 60}:{seconds % 60:02d} min"
+        return f"Restzeit ca. {seconds} s"
+
+    def _finish_cancelled(self, result) -> None:
+        """Anzeige nach sauberem Abbruch (keine Ausgabedateien)."""
+        self.last_result = result
+        rows = build_status_rows(result)
+        for item in self.status_tree.get_children():
+            self.status_tree.delete(item)
+        for index, row in enumerate(rows):
+            tags = ("odd",) if index % 2 else ("even",)
+            self.status_tree.insert("", "end", values=row, tags=tags)
+        self.status_tree.tag_configure("odd", background="#F8FAFC")
+        self.status_tree.tag_configure("even", background="#FFFFFF")
+        self.progress_label.configure(
+            text="Generierung abgebrochen – keine Ausgabedateien geschrieben.")
+        self.status_pill.set("bereit")
+        self._update_status_bar(
+            f"Abgebrochen – {len(result.records)} Karten in der Zwischenübersicht.")
 
     def _finish_generation(self, result) -> None:
         self.last_result = result
@@ -731,9 +774,15 @@ class MainWindow:
                 item = self._progress_queue.get_nowait()
                 if item[0] == "done":
                     self.generate_btn.configure(state="normal")
-                    self._finish_generation(item[1])
+                    self.cancel_btn.configure(state="disabled")
+                    result = item[1]
+                    if getattr(result, "cancelled", False):
+                        self._finish_cancelled(result)
+                    else:
+                        self._finish_generation(result)
                 elif item[0] == "error":
                     self.generate_btn.configure(state="normal")
+                    self.cancel_btn.configure(state="disabled")
                     self.status_pill.set("fehler")
                     self.progress_label.configure(
                         text="Fehler aufgetreten – Details im Protokoll.")
@@ -745,6 +794,12 @@ class MainWindow:
                     self.progress["value"] = done
                     phase = self._phase_text(message)
                     if phase:
+                        # Restzeit aus bisheriger Laufzeit schätzen (nur Anzeige)
+                        started = getattr(self, "_run_started", None)
+                        if started and 0 < done < total:
+                            elapsed = time.time() - started
+                            eta = self._format_eta(elapsed / done * (total - done))
+                            phase = f"{phase} – {eta}"
                         self.progress_label.configure(text=phase)
         except queue.Empty:
             pass

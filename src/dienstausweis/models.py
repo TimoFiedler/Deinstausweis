@@ -308,6 +308,7 @@ class GenerationResult:
     warnings: list[str] = dc_field(default_factory=list)
     errors: list[str] = dc_field(default_factory=list)
     started_at: float = dc_field(default_factory=time.time)
+    cancelled: bool = False   # Lauf wurde abgebrochen (keine Ausgabedateien)
 
     @property
     def ok_count(self) -> int:

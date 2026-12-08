@@ -41,8 +41,13 @@ def run_generation(
     output_dir: str | Path,
     logger: logging.Logger | None = None,
     progress_cb=None,
+    cancel_event=None,
 ) -> GenerationResult:
-    """Führt die komplette Verarbeitung aus und liefert das Ergebnis."""
+    """Führt die komplette Verarbeitung aus und liefert das Ergebnis.
+
+    cancel_event (optional, threading.Event): wird es gesetzt, bricht der Lauf
+    sauber ab – es werden keine Ausgabedateien geschrieben (result.cancelled).
+    """
     log = logger or logging.getLogger("dienstausweis")
     layout = layout or profile.active_layout()
     result = GenerationResult()
@@ -51,6 +56,9 @@ def run_generation(
     def progress(done: int, total: int, message: str) -> None:
         if progress_cb:
             progress_cb(done, total, message)
+
+    def cancelled() -> bool:
+        return cancel_event is not None and cancel_event.is_set()
 
     log.info("Lauf gestartet – Profil '%s', Layout '%s' (%s).",
              profile.name, layout.name, layout.id)
@@ -134,6 +142,8 @@ def run_generation(
 
     total = max(1, len(ordered))
     for index, person in enumerate(ordered, start=1):
+        if cancelled():
+            break
         label = _person_label(person)
         progress(index - 1, total, f"Verarbeite {label} …")
         record = PersonRecord(person=person)
@@ -177,6 +187,12 @@ def run_generation(
         front_images.append(front)
         back_images.append(back)
         result.records.append(record)
+
+    if cancelled():
+        result.cancelled = True
+        log.info("Lauf auf Wunsch abgebrochen – keine Ausgabedateien geschrieben "
+                 "(%d von %d Karten verarbeitet).", len(result.records), total)
+        return result
 
     progress(total, total, "PDFs werden erzeugt …")
 
