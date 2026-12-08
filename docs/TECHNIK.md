@@ -283,3 +283,35 @@ Exit-Code ≠ 0, wenn ein Test fehlschlägt (damit der CI-Build bricht).
 
 Die Haar-Cascades liegen als eigene Dateien in `assets/cascades` und werden
 aus dem Bündel geladen (unabhängig von `cv2.data`).
+
+## 9. Tests, CI und Qualitätstechnik
+
+- **pytest-Suite** (`tests/`, 158 Tests): Parser, Matching, Foto-Pipeline,
+  Rendering (Golden Images mit Pixel-Toleranz), PDF, Status/CSV, Logging,
+  Einstellungen, Profile, Robustheit (defekte Dateien), Abbruch, DPI,
+  Theme, Vorschau-Korrektur. `python -m pytest tests/`
+- **Ruff** (Stil/echte Fehler) und **Mypy** (Typen des Kerns) laufen
+  fehlerfrei: `ruff check src tests` / `mypy`.
+- **CI** (`.github/workflows/ci.yml`): pytest + Self-Test auf **Linux und
+  Windows**, Abdeckungsbericht als Artefakt, Ruff/Mypy als Lint-Job.
+- **Build-Workflow** (`build-windows.yml`): Quell-Selftest → PyInstaller →
+  EXE-Selftest → GUI-Smoke (`--gui-smoke`, öffnet alle Fenster auch im
+  Dunkelmodus) → Screenshots (hell + dunkel) → Release bei Tags.
+- **Datenschutz**: Logs enthalten keine Namen/Dateipfade (Tests sichern
+  das ab); Beispieldaten sind durchweg erfunden.
+- **Multiprocessing**: die Foto-Verarbeitung läuft in einem Prozess-Pool
+  (spawn, wie unter Windows); `multiprocessing.freeze_support()` in
+  `build/entry.py` macht das Bündel damit kompatibel. Der Pool fällt
+  automatisch auf serielle Verarbeitung zurück, falls Prozesse nicht
+  möglich sind.
+- **Benchmark**: `build/bench_pipeline.py` erzeugt N Testpersonen und misst
+  seriell gegen parallel (Vorher/Nachher-Zeiten).
+
+## 10. Bekannte Grenzen
+
+- Echtes Windows-Rendering (Schriftschnitte, DPI 150 %) kann nur auf einem
+  echten Windows-Rechner final beurteilt werden – die Build-CI prüft den
+  GUI-Smoke unter Windows, ersetzt aber keinen Sichttest auf Win 10/11.
+- Die parallele Verarbeitung bringt auf 2-Kern-Systemen nur wenig (die
+  Gesichtserkennung nutzt dort die wenigen Kerne intern bereits); auf
+  Mehrkern-PCs sinkt die Laufzeit deutlich.

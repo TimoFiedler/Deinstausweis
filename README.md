@@ -24,17 +24,21 @@ ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
 - **Automatischer Zuschnitt** – Gesichts- und Augenerkennung, Neigungskorrektur; die Augen
   liegen exakt auf der im Layout definierten Höhe, der Kopf ist zentriert, das
   Seitenverhältnis einheitlich. Fallback: sauberer Mittelschnitt und Status „prüfen“.
+- **Vorschau & Nachkorrektur** – Klick auf eine Statuszeile zeigt Foto, Zuschnitt und
+  Karte; der Zuschnitt kann manuell verschoben/vergrößert und gespeichert werden.
 - **Ausweis bauen** – weißer Dienstausweis mit Foto, Name und Zugehörigkeit aus der
   Mitarbeiter.xlsx. Zwei Rückseiten-Arten mit eigenem Blatt: **FLEX** (0/1-Spalten) und
   **LÄNDERBAHN** (Abkürzungen). Der Parser erkennt das Format automatisch und ist tolerant
   bei Spaltennamen.
 - **Statusübersicht** – wer hat ein Foto, wer keins, wo ist „prüfen“ nötig, welche Fotos
-  haben keinen Excel-Eintrag. Export als CSV.
+  haben keinen Excel-Eintrag. Export als CSV. Laufende Durchläufe lassen sich abbrechen,
+  die Restzeit wird angezeigt.
 - **Layout-Konfigurator** – grafisch mit Live-Vorschau; Elemente per Drag & Drop und
   exakt per mm/px-Eingabe; pro Element Position, Größe, Abstände, Ausrichtung,
   Schriftart/-größe/-farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit.
-- **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/individuelle Farben für
-  Hintergrund, Akzent, Text, Eingabefelder) und Schriftgröße, mit sofortiger Vorschau.
+- **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/automatisch nach
+  Windows-Einstellung/individuelle Farben für Hintergrund, Akzent, Text, Eingabefelder)
+  und Schriftgröße, mit sofortiger Vorschau. Das Fenster merkt sich Größe und Position.
 - **Alles konfigurierbar** – Texte, Spaltenzuordnungen, 0/1 → Tätigkeit, Abkürzung →
   Klartext, Ausgabeoptionen. Einstellungen werden automatisch gespeichert, „auf Standard
   zurücksetzen“ ist jederzeit möglich.
@@ -81,8 +85,8 @@ den Duplexdruck (beide PDFs auf dasselbe Papier blattweise).
 | `src/dienstausweis/` | kompletter Quellcode (Module + GUI) |
 | `assets/` | Haar-Cascades (Gesichts-/Augenerkennung), Schriften, Testgesichter, Icon |
 | `examples/` | Beispiel-Profil und Beispiel-`Mitarbeiter.xlsx` (FLEX + Länderbahn) |
-| `build/` | PyInstaller-Spec, Icon-Generator, Beispiel-Export |
-| `.github/workflows/` | Windows-Build mit Self-Test der fertigen EXE |
+| `build/` | PyInstaller-Spec, Icon-Generator, Beispiel-Export, Benchmark |
+| `.github/workflows/` | CI (Tests Linux+Windows, Lint) und Windows-Build mit EXE-Self-Test |
 | `docs/` | Handbuch, Technik, Bilder |
 
 ## Build (für Entwickler)
@@ -96,6 +100,19 @@ Die fertige EXE liegt dann in `dist/Dienstausweis-Generator.exe`. Der Build läu
 auch automatisch in der GitHub-Actions-Workflow „Build Windows EXE“; dort wird die
 EXE vor der Auslieferung mit `--selftest` und `--gui-smoke` geprüft. Die EXE wird
 **nicht** in den Quellcode eingecheckt, sondern als **Release-Asset** veröffentlicht.
+
+### Tests und Qualität
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests/          # 158 automatische Tests (inkl. Golden Images)
+ruff check src tests             # Stil und echte Fehler
+mypy                             # Typenprüfung des Kerns
+python -m dienstausweis --selftest   # 23 Funktionstests mit Testdaten
+```
+
+Der CI-Workflow prüft Tests und Self-Test auf **Linux und Windows**;
+`build/bench_pipeline.py` misst die Laufzeit der Foto-Pipeline.
 
 ## Lizenz / Hinweise
 
