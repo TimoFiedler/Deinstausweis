@@ -47,7 +47,7 @@ PRESETS: dict[str, dict] = {
 }
 
 DEFAULT_UI: dict = {
-    "preset": "hell",           # hell | dunkel | individuell
+    "preset": "hell",           # hell | dunkel | system | individuell
     "font_size": 10,
     "font_family": "Segoe UI",
     **PRESETS["hell"],
@@ -57,11 +57,42 @@ DEFAULT_UI: dict = {
 CURRENT_UI: dict = dict(DEFAULT_UI)
 
 
+def system_is_dark() -> bool:
+    """True, wenn Windows im dunklen Modus eingestellt ist (sonst False)."""
+    import sys
+
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        return int(value) == 0
+    except Exception:
+        return False
+
+
 def resolve_ui(settings=None) -> dict:
-    """Liefert die wirksamen UI-Werte (Einstellungen + Voreinstellungen)."""
+    """Liefert die wirksamen UI-Werte (Einstellungen + Voreinstellungen).
+
+    Preset 'system' folgt automatisch der Windows-Einstellung (hell/dunkel);
+    dabei überschreibt die Systempalette die gespeicherten Einzelfarben.
+    """
     ui = dict(DEFAULT_UI)
     if settings is not None:
         stored = settings.get("ui") or {}
+        preset = str(stored.get("preset", "hell"))
+        if preset == "system":
+            gewaehlt = "dunkel" if system_is_dark() else "hell"
+            ui.update(PRESETS[gewaehlt])
+            ui["preset"] = "system"
+            for key in ("font_size", "font_family"):
+                if key in stored:
+                    ui[key] = stored[key]
+            return ui
         for key, value in stored.items():
             if key in ui:
                 ui[key] = value

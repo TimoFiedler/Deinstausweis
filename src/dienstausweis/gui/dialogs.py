@@ -92,9 +92,11 @@ class SettingsDialog(tk.Toplevel):
         ttk.Label(row, text="Voreinstellung:", width=18).pack(side="left")
         self.ui_preset_var = tk.StringVar(value=ui.get("preset", "hell"))
         preset = ttk.Combobox(row, textvariable=self.ui_preset_var, state="readonly",
-                              width=14, values=("hell", "dunkel", "individuell"))
+                              width=14, values=("hell", "dunkel", "system", "individuell"))
         preset.pack(side="left")
         preset.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+        ttk.Label(row, text="  'system' folgt automatisch der Windows-Einstellung"
+                  ).pack(side="left")
 
         self.ui_color_btns: dict[str, ColorButton] = {}
         for key, label in (("background", "Hintergrund:"),
@@ -129,6 +131,10 @@ class SettingsDialog(tk.Toplevel):
 
     def _apply_preset(self) -> None:
         preset = self.ui_preset_var.get()
+        if preset == "system":
+            from .theme import system_is_dark
+
+            preset = "dunkel" if system_is_dark() else "hell"
         if preset in PRESETS:
             for key, value in PRESETS[preset].items():
                 if key in self.ui_color_btns:
