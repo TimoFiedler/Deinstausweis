@@ -62,8 +62,8 @@ def load_image(path: str | Path) -> Image.Image:
 # Erkennung
 # ---------------------------------------------------------------------------
 
-def _detect_face(gray: np.ndarray) -> tuple[int, int, int, int] | None:
-    """Größtes frontal erkanntes Gesicht (Bounding-Box) oder None."""
+def _detect_faces(gray: np.ndarray) -> list[tuple[int, int, int, int]]:
+    """Alle frontal erkannten Gesichter (Bounding-Boxen)."""
     g = cv2.equalizeHist(gray)
     boxes = _cascade("haarcascade_frontalface_default.xml").detectMultiScale(
         g, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40)
@@ -72,10 +72,15 @@ def _detect_face(gray: np.ndarray) -> tuple[int, int, int, int] | None:
         boxes = _cascade("haarcascade_frontalface_alt2.xml").detectMultiScale(
             g, scaleFactor=1.05, minNeighbors=6, minSize=(40, 40)
         )
-    if len(boxes) == 0:
+    return [(int(x), int(y), int(w), int(h)) for x, y, w, h in boxes]
+
+
+def _detect_face(gray: np.ndarray) -> tuple[int, int, int, int] | None:
+    """Größtes frontal erkanntes Gesicht (Bounding-Box) oder None."""
+    faces = _detect_faces(gray)
+    if not faces:
         return None
-    x, y, w, h = max(boxes, key=lambda b: int(b[2]) * int(b[3]))
-    return int(x), int(y), int(w), int(h)
+    return max(faces, key=lambda b: b[2] * b[3])
 
 
 def _detect_eyes(gray: np.ndarray, face: tuple[int, int, int, int]) -> list[tuple[float, float]]:
@@ -172,17 +177,45 @@ def process_photo(
     """
     result = PhotoResult(source_path=str(source))
     try:
-        pil_img = load_image(source)
-    except Exception as exc:
+        return _process_photo_impl(
+            result, source,
+            window_w_mm=window_w_mm, window_h_mm=window_h_mm,
+            eye_height_ratio=eye_height_ratio, head_margin_mm=head_margin_mm,
+            face_fill_ratio=face_fill_ratio, dpi=dpi, target_px=target_px,
+        )
+    except Exception as exc:  # Sicherheitsnetz: nie einen Lauf abbrechen
         result.status = "error"
-        result.message = f"Bild konnte nicht geladen werden: {exc}"
+        result.message = (f"Unerwarteter Verarbeitungsfehler ({type(exc).__name__}) – "
+                          "Bild bitte erneut speichern (z. B. als JPG) und wiederholen.")
+        return result
+
+
+def _process_photo_impl(
+    result: PhotoResult,
+    source: str | Path,
+    *,
+    window_w_mm: float,
+    window_h_mm: float,
+    eye_height_ratio: float,
+    head_margin_mm: float,
+    face_fill_ratio: float,
+    dpi: int,
+    target_px: tuple[int, int] | None,
+) -> PhotoResult:
+    try:
+        pil_img = load_image(source)
+    except Exception:
+        result.status = "error"
+        result.message = ("Bild konnte nicht geladen werden (Datei defekt oder Format "
+                          "nicht lesbar) – bitte das Bild erneut speichern und wiederholen.")
         return result
 
     img = np.array(pil_img)
     h, w = img.shape[:2]
     if h < 10 or w < 10:
         result.status = "error"
-        result.message = "Bild ist zu klein."
+        result.message = (f"Bild ist mit {w}×{h} Pixeln zu klein – bitte ein größeres "
+                          "Bild verwenden (mindestens ca. 100×100 Pixel).")
         return result
 
     # Erkennung auf ggf. verkleinertem Bild (Geschwindigkeit)
@@ -192,7 +225,9 @@ def process_photo(
         scale = 1200.0 / max(h, w)
         detect_img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(detect_img, cv2.COLOR_RGB2GRAY)
-    face = _detect_face(gray)
+    faces = _detect_faces(gray)
+    face = max(faces, key=lambda b: b[2] * b[3]) if faces else None
+    multi_hint = " – mehrere Gesichter erkannt, das größte wird verwendet" if len(faces) > 1 else ""
 
     if face is not None:
         fx, fy, fw, fh = face
@@ -215,7 +250,7 @@ def process_photo(
             bottom = max(c[1] for c in corners)
             face_h = bottom - top
             result.status = "ok"
-            result.message = f"Augen erkannt (Neigung {angle:+.1f}° korrigiert)."
+            result.message = f"Augen erkannt (Neigung {angle:+.1f}° korrigiert).{multi_hint}"
         else:
             # Gesicht ohne erkannte Augen: Augenhöhe schätzen, kein Drehen
             rotated = img
@@ -223,7 +258,9 @@ def process_photo(
             eye_mid = (fx + fw / 2.0, fy + fh * 0.40)
             top, bottom, face_h = float(fy), float(fy + fh), float(fh)
             result.status = "pruefen"
-            result.message = "Augen nicht erkannt – Mittelschnitt (Gesicht erkannt)."
+            result.message = ("Augen nicht erkannt – Mittelschnitt (Gesicht erkannt). "
+                              "Bitte Ergebnis prüfen, ggf. Foto frontal aufnehmen."
+                              f"{multi_hint}")
 
         cropped = _crop_by_geometry(
             rotated, eye_mid, face_h, top, bottom,
@@ -234,7 +271,8 @@ def process_photo(
         )
     else:
         result.status = "pruefen"
-        result.message = "Kein Gesicht erkannt – sauberer Mittelschnitt."
+        result.message = ("Kein Gesicht erkannt – sauberer Mittelschnitt. Bitte Ergebnis "
+                          "prüfen; für bessere Treffer frontal beleuchtete Passfotos verwenden.")
         cropped = _center_crop(img, window_w_mm, window_h_mm)
 
     # Auf Zielgröße bringen

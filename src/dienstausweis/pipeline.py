@@ -10,12 +10,14 @@ import logging
 import time
 from pathlib import Path
 
+from PIL import Image
+
 from . import matching, pdfout
 from . import status as status_mod
 from .excel_parser import parse_workbook
 from .models import CardLayout, GenerationResult, Person, PersonRecord
 from .photo import process_photo
-from .rendering import photo_window_of, render_side
+from .rendering import mm_to_px, photo_window_of, render_side
 
 
 def _collect_photos(input_dir: Path, formats: list[str], recursive: bool) -> list[Path]:
@@ -152,8 +154,16 @@ def run_generation(
             log.warning("%s: Kein Foto gefunden – Karte ohne Foto.", person.display_name)
 
         photo_img = record.photo.image if record.photo else None
-        front = render_side(layout, "front", person, photo_img, dpi=dpi)
-        back = render_side(layout, "back", person, photo_img, dpi=dpi)
+        try:
+            front = render_side(layout, "front", person, photo_img, dpi=dpi)
+            back = render_side(layout, "back", person, photo_img, dpi=dpi)
+        except Exception as exc:  # Sicherheitsnetz: weiße Karte statt Abbruch
+            log.error("Rendern fehlgeschlagen (Excel-Zeile %s): %s", person.row, exc)
+            result.errors.append(f"Karte konnte nicht gerendert werden (Excel-Zeile {person.row}).")
+            karte = Image.new("RGB", (mm_to_px(layout.card.get("width_mm", 85.6), dpi),
+                                      mm_to_px(layout.card.get("height_mm", 53.98), dpi)),
+                              (255, 255, 255))
+            front = back = karte
         front_images.append(front)
         back_images.append(back)
         result.records.append(record)
