@@ -70,8 +70,10 @@ class MainWindow:
         if gespeichert is not None:
             root.geometry(format_geometry(*gespeichert))
         else:
-            root.geometry(f"{scaled(1020, self.scale)}x{scaled(900, self.scale)}")
-        root.minsize(scaled(960, self.scale), scaled(760, self.scale))
+            from .dpi import fit_window
+
+            fit_window(root, scaled(1020, self.scale), scaled(900, self.scale))
+        root.minsize(scaled(900, self.scale), scaled(620, self.scale))
 
         self._build_ui()
         self._restore_paths()

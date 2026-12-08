@@ -56,8 +56,10 @@ class LayoutConfigurator(tk.Toplevel):
         self._sample_photo = None
 
         self.title(f"Layout-Konfigurator – {profile.name}")
-        self.geometry("1240x760")
-        self.minsize(1100, 680)
+        from .dpi import fit_window
+
+        fit_window(self, 1240, 760)   # passt auch auf 1366×768 vollständig
+        self.minsize(940, 540)
 
         self._build_ui()
         self._load_sample_photo()

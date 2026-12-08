@@ -38,8 +38,10 @@ class PreviewDialog(tk.Toplevel):
         self.settings = settings
         self._on_saved = on_saved
         self.title(f"Vorschau – {record.person.display_name}")
-        self.geometry("1000x640")
-        self.minsize(760, 520)
+        from .dpi import fit_window
+
+        fit_window(self, 1000, 640)
+        self.minsize(720, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         self._refs: list = []   # PhotoImage-Referenzen gegen GC

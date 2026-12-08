@@ -23,8 +23,10 @@ class SettingsDialog(tk.Toplevel):
         self.settings = settings
         self._theme_cb = on_theme_change
         self.title("Einstellungen")
-        self.geometry("760x620")
-        self.minsize(700, 560)
+        from .dpi import fit_window
+
+        fit_window(self, 760, 620)
+        self.minsize(640, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         self.notebook = ttk.Notebook(self)
@@ -426,8 +428,10 @@ class SelfTestDialog(tk.Toplevel):
     def __init__(self, master, autorun: bool = True):
         super().__init__(master)
         self.title("Self-Test")
-        self.geometry("720x520")
-        self.minsize(600, 400)
+        from .dpi import fit_window
+
+        fit_window(self, 720, 520)
+        self.minsize(560, 360)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         bar = ttk.Frame(self)
