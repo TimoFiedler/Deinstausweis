@@ -261,3 +261,9 @@ sich direkt darunter **manuell nachkorrigieren**:
   Beenden gespeichert und beim nächsten Start wiederhergestellt.
 - **Tooltips**: kurze Hinfahren mit der Maus über Schaltflächen zeigt
   eine kurze Beschreibung.
+
+## 13. Fehlerbehebung
+
+Typische Probleme und Lösungen – vom SmartScreen-Hinweis beim ersten Start
+über Schreibrechte im Ausgabeordner bis zur Fotozuordnung – stehen im
+eigenen Kapitel [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

@@ -76,6 +76,10 @@ den Duplexdruck (beide PDFs auf dasselbe Papier blattweise).
   Mitarbeiter.xlsx-Formate, Fotoanforderungen, PDF-Ausgabe, Status und Log.
 - [Technische Dokumentation](docs/TECHNIK.md) – Projektstruktur, Architektur,
   JSON-Schema, Build-Anleitung, Self-Test.
+- [Troubleshooting](docs/TROUBLESHOOTING.md) – SmartScreen/Defender,
+  Schreibrechte, Fotozuordnung, Laufzeitfehler.
+- [Release-Check](docs/RELEASE_CHECK.md) – Prüfbericht der Vollversion
+  (Befund → Fix → Verifikation, offene Punkte, manuelle Testliste).
 - [CHANGELOG.md](CHANGELOG.md) – Änderungen pro Version.
 
 ## Repository-Inhalt
