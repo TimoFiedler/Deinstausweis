@@ -10,6 +10,7 @@ Fallback (keine Augen/kein Gesicht): sauberer Mittelschnitt, Status "pruefen".
 from __future__ import annotations
 
 import math
+import threading
 from pathlib import Path
 
 import cv2
@@ -28,17 +29,23 @@ from . import paths
 from .models import PhotoResult
 
 # Kaskaden liegen als eigene Ressourcen im Bündel (unabhängig von cv2.data).
-_CASCADES: dict[str, cv2.CascadeClassifier] = {}
+# Pro Thread ein eigener Satz – OpenCV-Classifier sind nicht thread-sicher,
+# und die parallele Verarbeitung ruft die Erkennung gleichzeitig auf.
+_thread_local = threading.local()
 
 
 def _cascade(name: str) -> cv2.CascadeClassifier:
-    if name not in _CASCADES:
+    cache = getattr(_thread_local, "cascades", None)
+    if cache is None:
+        cache = {}
+        _thread_local.cascades = cache
+    if name not in cache:
         path = paths.cascades_dir() / name
         cls = cv2.CascadeClassifier(str(path))
         if cls.empty():
             raise RuntimeError(f"Erkennungsmodell fehlt oder ist defekt: {path}")
-        _CASCADES[name] = cls
-    return _CASCADES[name]
+        cache[name] = cls
+    return cache[name]
 
 
 # ---------------------------------------------------------------------------
@@ -237,11 +244,14 @@ def _process_photo_impl(
     multi_hint = " – mehrere Gesichter erkannt, das größte wird verwendet" if len(faces) > 1 else ""
 
     if face is not None:
+        # Augen in derselben Auflösung suchen wie die Gesichter (erheblich
+        # schneller bei großen Fotos; für Bilder ≤ 1200 px identisch),
+        # Koordinaten danach ins Originalbild umrechnen.
+        eyes = [(x / scale, y / scale) for x, y in _detect_eyes(gray, face)]
         fx, fy, fw, fh = face
         face = (int(round(fx / scale)), int(round(fy / scale)),
                 int(round(fw / scale)), int(round(fh / scale)))  # zurück auf Original
         result.face_rect = face
-        eyes = _detect_eyes(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), face)
         result.eyes = eyes
 
         if len(eyes) == 2:

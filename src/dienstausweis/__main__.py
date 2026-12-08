@@ -58,6 +58,12 @@ def _cmd_generate(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Multiprocessing-Support (parallele Foto-Verarbeitung) – no-op ohne
+    # gebündeltes Programm, in der EXE aber zwingend erforderlich.
+    import multiprocessing
+
+    multiprocessing.freeze_support()
+
     parser = argparse.ArgumentParser(
         prog="Dienstausweis-Generator",
         description="Dienstausweis-Generator – Fotos + Mitarbeiter.xlsx -> Dienstausweise (PDF)",
