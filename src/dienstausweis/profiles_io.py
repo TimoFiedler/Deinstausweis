@@ -8,12 +8,13 @@ Layouts in sich; jedes Profil kann eigene Layouts haben).
 from __future__ import annotations
 
 import json
+import logging
 import re
 import uuid
 from pathlib import Path
 
 from . import paths
-from .models import CardLayout, LayoutElement, Profile
+from .models import CardLayout, LayoutElement, Profile, migrate_dict
 
 # ---------------------------------------------------------------------------
 # Standard-Layout (CR80) – Grundlage für neue Profile
@@ -117,6 +118,9 @@ def save_profile(profile: Profile) -> Path:
 
 def load_profile(path: Path) -> Profile:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data, hinweise = migrate_dict(data, f"Profil '{Path(path).name}'")
+    for hinweis in hinweise:
+        logging.getLogger("dienstausweis").warning(hinweis)
     return Profile.from_dict(data)
 
 
@@ -176,7 +180,11 @@ def export_layout(layout: CardLayout, path: Path) -> None:
 
 
 def import_layout(path: Path) -> CardLayout:
-    layout = CardLayout.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data, hinweise = migrate_dict(data, f"Layout '{Path(path).name}'")
+    for hinweis in hinweise:
+        logging.getLogger("dienstausweis").warning(hinweis)
+    layout = CardLayout.from_dict(data)
     layout.id = f"layout-{uuid.uuid4().hex[:6]}"
     return layout
 

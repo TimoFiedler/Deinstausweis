@@ -12,6 +12,34 @@ from dataclasses import dataclass
 from dataclasses import field as dc_field
 from typing import Any
 
+# Aktuelle Version des JSON-Datenformats (Profile und Layouts).
+# Dateien OHNE dieses Feld stammen aus älteren Versionen und werden als
+# Version 1 gelesen – die Abwärtskompatibilität bleibt damit erhalten.
+SCHEMA_VERSION = 1
+
+
+def migrate_dict(d: dict, art: str) -> tuple[dict, list[str]]:
+    """Führt einen alten Datenbestand auf SCHEMA_VERSION hoch.
+
+    Liefert (Daten, Hinweise). Hinweise beschreiben u. a. Dateien, die aus
+    einer NEUEREN App-Version stammen – sie werden tolerant gelesen.
+    Bei Formatänderungen kommen hier Migrationsstufen dazu:
+        while version < SCHEMA_VERSION: d = _migrate_vN(d); version += 1
+    """
+    hinweise: list[str] = []
+    try:
+        version = int(d.get("schema_version", 1) or 1)
+    except (TypeError, ValueError):
+        version = 1
+    if version > SCHEMA_VERSION:
+        hinweise.append(
+            f"{art}: Datei hat Schema-Version {version}, diese App kennt "
+            f"höchstens {SCHEMA_VERSION} – wird tolerant gelesen.")
+        return d, hinweise
+    d = dict(d)
+    d.setdefault("schema_version", SCHEMA_VERSION)
+    return d, hinweise
+
 # ---------------------------------------------------------------------------
 # Layout-Elemente
 # ---------------------------------------------------------------------------
@@ -150,6 +178,7 @@ class CardLayout:
 
     def to_dict(self) -> dict:
         return {
+            "schema_version": SCHEMA_VERSION,
             "id": self.id,
             "name": self.name,
             "card": dict(self.card),
@@ -162,6 +191,7 @@ class CardLayout:
 
     @classmethod
     def from_dict(cls, d: dict) -> CardLayout:
+        d, _hinweise = migrate_dict(d, "Layout")
         lay = cls(
             id=d.get("id", "") or _new_id("layout"),
             name=d.get("name", "Standard"),
@@ -204,6 +234,7 @@ class Profile:
 
     def to_dict(self) -> dict:
         return {
+            "schema_version": SCHEMA_VERSION,
             "id": self.id,
             "name": self.name,
             "active_layout_id": self.active_layout_id,
@@ -213,6 +244,7 @@ class Profile:
 
     @classmethod
     def from_dict(cls, d: dict) -> Profile:
+        d, _hinweise = migrate_dict(d, "Profil")
         prof = cls(
             id=d.get("id", "") or _new_id("profile"),
             name=d.get("name", "Neues Profil"),
