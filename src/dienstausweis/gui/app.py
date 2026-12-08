@@ -60,8 +60,11 @@ class MainWindow:
         self._progress_queue: queue.Queue[tuple] = queue.Queue()
 
         root.title(f"{APP_TITLE} {__version__}")
-        root.geometry("1020x900")
-        root.minsize(960, 760)
+        from .dpi import apply_scaling, scaled
+
+        self.scale = apply_scaling(root)   # Tk-Skalierung an Bildschirm-DPI
+        root.geometry(f"{scaled(1020, self.scale)}x{scaled(900, self.scale)}")
+        root.minsize(scaled(960, self.scale), scaled(760, self.scale))
 
         self._build_ui()
         self._restore_paths()
@@ -816,6 +819,9 @@ class MainWindow:
 
 def run_app() -> None:
     setup_logging("INFO")
+    from .dpi import enable_windows_dpi_awareness
+
+    enable_windows_dpi_awareness()   # VOR dem Tk-Fenster (kein unscharfes Scaling)
     try:
         from tkinterdnd2 import TkinterDnD
 
@@ -831,6 +837,9 @@ def gui_smoke() -> int:
     """Öffnet alle Fenster kurz (Startkontrolle für die Build-CI)."""
     setup_logging("ERROR")
     try:
+        from .dpi import enable_windows_dpi_awareness
+
+        enable_windows_dpi_awareness()
         try:
             from tkinterdnd2 import TkinterDnD
 

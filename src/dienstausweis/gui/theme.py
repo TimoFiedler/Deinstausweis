@@ -110,6 +110,14 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     base_font = (family, ui["font_size"])
     bold_font = (family, ui["font_size"], "bold")
 
+    # Hoch-DPI: Abstände und Zeilenhöhen mit dem Skalierungsfaktor ziehen
+    from .dpi import scale_factor
+
+    sp = scale_factor(root)
+
+    def px(v: float) -> int:
+        return int(round(v * sp))
+
     style.configure(".", background=bg, foreground=text, bordercolor=border,
                     darkcolor=_shade(bg, 0.9), lightcolor=_shade(bg, 1.05),
                     fieldbackground=entry_bg, troughcolor=_shade(bg, 0.88),
@@ -118,29 +126,29 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     style.configure("TFrame", background=bg)
     style.configure("TLabel", background=bg, foreground=text)
     style.configure("TButton", background=surface, foreground=text, focuscolor=bg,
-                    padding=(12, 8), font=base_font)
+                    padding=(px(12), px(8)), font=base_font)
     style.map("TButton",
               background=[("active", _shade(surface, 0.94)), ("pressed", _shade(surface, 0.88))],
               foreground=[("active", text), ("pressed", text)])
     style.configure("Accent.TButton", background=accent, foreground="#ffffff",
-                    padding=(14, 9), font=bold_font)
+                    padding=(px(14), px(9)), font=bold_font)
     style.map("Accent.TButton",
               background=[("active", hover), ("pressed", _shade(accent, 0.7))],
               foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
     style.configure("CTA.TButton", background=accent, foreground="#ffffff",
-                    padding=(28, 14), font=(family, ui["font_size"] + 2, "bold"))
+                    padding=(px(28), px(14)), font=(family, ui["font_size"] + 2, "bold"))
     style.map("CTA.TButton",
               background=[("active", hover), ("pressed", _shade(accent, 0.7)),
                           ("disabled", _shade(accent, 1.35))],
               foreground=[("disabled", _shade("#ffffff", 0.95))])
     style.configure("Ghost.TButton", background=bg, foreground=text,
-                    padding=(12, 8), font=base_font)
+                    padding=(px(12), px(8)), font=base_font)
     style.map("Ghost.TButton",
               background=[("active", _shade(bg, 0.94)), ("pressed", _shade(bg, 0.88))])
     style.configure("TEntry", fieldbackground=entry_bg, foreground=text,
-                    insertcolor=text, padding=(10, 8))
+                    insertcolor=text, padding=(px(10), px(8)))
     style.configure("TCombobox", fieldbackground=entry_bg, foreground=text,
-                    background=surface, arrowcolor=text, padding=(10, 8))
+                    background=surface, arrowcolor=text, padding=(px(10), px(8)))
     style.map("TCombobox",
               fieldbackground=[("readonly", entry_bg)],
               foreground=[("readonly", text)],
@@ -159,12 +167,12 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
               expand=[("selected", [1, 1, 1, 0])])
     style.configure("Treeview", background=surface, foreground=text,
                     fieldbackground=surface, bordercolor=border,
-                    rowheight=30, font=base_font)
+                    rowheight=px(30), font=base_font)
     style.map("Treeview",
               background=[("selected", accent)],
               foreground=[("selected", "#ffffff")])
     style.configure("Treeview.Heading", background=_shade(bg, 0.9), foreground=text,
-                    font=bold_font, padding=(8, 8))
+                    font=bold_font, padding=(px(8), px(8)))
     style.map("Treeview.Heading", background=[("active", _shade(bg, 0.86))])
     style.configure("Vertical.TScrollbar", background=_shade(bg, 0.92),
                     troughcolor=bg, arrowcolor=text, bordercolor=bg)
