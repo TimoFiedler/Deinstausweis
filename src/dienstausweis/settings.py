@@ -81,6 +81,7 @@ DEFAULTS: dict[str, Any] = {
     "photo_formats": [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"],
     "matching_threshold": 0.62,      # Mindest-Score für Dateiname -> Person
     "sort_order": "name",            # name | dateiname | excel
+    "window_geometry": "",           # zuletzt gewählte Fenstergröße/-position
     "resolve_abbreviations": True,   # Abkürzungen als Klartext anzeigen
     "column_synonyms": DEFAULT_COLUMN_SYNONYMS,
     "flex_labels": DEFAULT_FLEX_LABELS,

@@ -107,6 +107,56 @@ class Card(tk.Frame):
             self._canvas.configure(bg=ui["surface"])
 
 
+class Tooltip:
+    """Kurzinfo bei Mauszeiger über einem Bedienelement."""
+
+    def __init__(self, widget, text: str, delay_ms: int = 500):
+        self.widget = widget
+        self.text = text
+        self._delay_ms = delay_ms
+        self._after = None
+        self._tip = None
+        widget.bind("<Enter>", self._schedule, add=True)
+        widget.bind("<Leave>", self._hide, add=True)
+
+    def _schedule(self, _event=None) -> None:
+        self._cancel()
+        self._after = self.widget.after(self._delay_ms, self._show)
+
+    def _cancel(self) -> None:
+        if self._after is not None:
+            try:
+                self.widget.after_cancel(self._after)
+            except Exception:
+                pass
+            self._after = None
+
+    def _show(self) -> None:
+        if self._tip is not None:
+            return
+        try:
+            x = self.widget.winfo_rootx() + 12
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+            tip = tk.Toplevel(self.widget)
+            tip.wm_overrideredirect(True)
+            tip.wm_geometry(f"+{x}+{y}")
+            tk.Label(tip, text=self.text, background="#FFFFDD", foreground="#222222",
+                     relief="solid", borderwidth=1, font=("Segoe UI", 9),
+                     padx=6, pady=3).pack()
+            self._tip = tip
+        except Exception:
+            self._tip = None
+
+    def _hide(self, _event=None) -> None:
+        self._cancel()
+        if self._tip is not None:
+            try:
+                self._tip.destroy()
+            except Exception:
+                pass
+            self._tip = None
+
+
 class StatusPill(tk.Frame):
     """Statusanzeige oben rechts (Punkt + Text)."""
 

@@ -7,7 +7,10 @@ Geschäftslogik (Profile, Lauf, Fortschritt, Exporte) bleibt unverändert.
 
 from __future__ import annotations
 
+import os
 import queue
+import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -29,7 +32,7 @@ from ..profiles_io import (
 )
 from ..settings import AppSettings
 from ..status import CSV_HEADER, build_status_rows, export_csv
-from .common import Card, StatusPill, enable_dnd
+from .common import Card, StatusPill, Tooltip, enable_dnd
 from .theme import apply_theme, resolve_ui
 
 APP_TITLE = "Dienstausweis-Generator"
@@ -60,10 +63,14 @@ class MainWindow:
         self._progress_queue: queue.Queue[tuple] = queue.Queue()
 
         root.title(f"{APP_TITLE} {__version__}")
-        from .dpi import apply_scaling, scaled
+        from .dpi import apply_scaling, format_geometry, parse_geometry, scaled
 
         self.scale = apply_scaling(root)   # Tk-Skalierung an Bildschirm-DPI
-        root.geometry(f"{scaled(1020, self.scale)}x{scaled(900, self.scale)}")
+        gespeichert = parse_geometry(self.settings.get("window_geometry", ""))
+        if gespeichert is not None:
+            root.geometry(format_geometry(*gespeichert))
+        else:
+            root.geometry(f"{scaled(1020, self.scale)}x{scaled(900, self.scale)}")
         root.minsize(scaled(960, self.scale), scaled(760, self.scale))
 
         self._build_ui()
@@ -72,6 +79,11 @@ class MainWindow:
         self._refresh_theme()
         self._poll_queues()
         root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        # Tastatur: F5/Enter = generieren, Esc = laufenden Lauf abbrechen
+        root.bind("<F5>", lambda e: self._generate())
+        root.bind("<Return>", self._on_enter)
+        root.bind("<Escape>", self._on_escape)
 
         add_gui_handler(QueueLogHandler(self._msg_queue))
         self.logger.info("Oberfläche gestartet.")
@@ -83,6 +95,33 @@ class MainWindow:
         from . import theme as theme_mod
 
         ui = theme_mod.CURRENT_UI
+
+        # --- Menüleiste (Zugang zu allen Funktionen + Tastaturkürzel) ----
+        menubar = tk.Menu(self.root)
+        m_datei = tk.Menu(menubar, tearoff=0)
+        m_datei.add_command(label="Ausweise generieren\tF5", command=self._generate)
+        m_datei.add_separator()
+        m_datei.add_command(label="Profil importieren …", command=self._import_profile)
+        m_datei.add_command(label="Profil exportieren …", command=self._export_profile)
+        m_datei.add_separator()
+        m_datei.add_command(label="Beenden", command=self._on_close)
+        menubar.add_cascade(label="Datei", menu=m_datei)
+
+        m_bearb = tk.Menu(menubar, tearoff=0)
+        m_bearb.add_command(label="Einstellungen …", command=self._open_settings)
+        menubar.add_cascade(label="Bearbeiten", menu=m_bearb)
+
+        m_extras = tk.Menu(menubar, tearoff=0)
+        m_extras.add_command(label="Layout-Konfigurator …", command=self._open_configurator)
+        m_extras.add_command(label="Self-Test …", command=self._open_selftest)
+        m_extras.add_separator()
+        m_extras.add_command(label="Ausgabeordner öffnen", command=self._open_output_dir)
+        menubar.add_cascade(label="Extras", menu=m_extras)
+
+        m_hilfe = tk.Menu(menubar, tearoff=0)
+        m_hilfe.add_command(label="Über …", command=self._about)
+        menubar.add_cascade(label="Hilfe", menu=m_hilfe)
+        self.root.config(menu=menubar)
         family = ui.get("font_family", "Segoe UI")
         card_pack = {"fill": "x", "padx": 22, "pady": 8}
 
@@ -168,6 +207,7 @@ class MainWindow:
             ttk.Button(manage, text=label, command=cmd).pack(side="left", padx=(0, 6))
         ttk.Button(manage, text="Layout konfigurieren ↗", style="Accent.TButton",
                    command=self._open_configurator).pack(side="right")
+        Tooltip(manage.winfo_children()[-1], "Öffnet den Layout-Konfigurator mit Live-Vorschau.")
 
         # --- 02 · Dateien & Speicherort ---------------------------------
         card2 = Card(self._main)
@@ -207,6 +247,7 @@ class MainWindow:
         self.generate_btn = ttk.Button(navy_inner, text="Ausweise generieren →",
                                        style="CTA.TButton", command=self._generate)
         self.generate_btn.pack(side="right", padx=(24, 0))
+        Tooltip(self.generate_btn, "Erzeugt Front.pdf und Back.pdf (Taste F5).")
 
         prog_row = tk.Frame(navy, bg=ui["primary"])
         prog_row.ui_key = "primary"
@@ -225,6 +266,7 @@ class MainWindow:
         self.cancel_btn = ttk.Button(phase_row, text="Abbrechen", state="disabled",
                                      command=self._cancel_generation)
         self.cancel_btn.pack(side="right", padx=(12, 0))
+        Tooltip(self.cancel_btn, "Bricht den laufenden Durchlauf sauber ab (Taste Esc).")
 
         # --- Weitere Werkzeuge ------------------------------------------
         tools = tk.Frame(self._main, bg=ui["background"])
@@ -238,11 +280,24 @@ class MainWindow:
                    command=self._open_selftest).pack(side="right", padx=(6, 0))
         ttk.Button(tools, text="Einstellungen", style="Ghost.TButton",
                    command=self._open_settings).pack(side="right")
+        Tooltip(tools.winfo_children()[-1],
+                "Alle Einstellungen: Pfade, Farben, Spalten, Ausgabe, Log.")
+        Tooltip(tools.winfo_children()[-2], "Prüft die gesamte Kette mit Testdaten.")
 
         # --- Ergebnisse -------------------------------------------------
         card3 = Card(self._main)
         card3.pack(fill="both", expand=True, padx=22, pady=(8, 12))
-        self._card_title(card3.body, "Ergebnisse")
+        kopf = tk.Frame(card3.body, bg=ui["surface"])
+        kopf.ui_key = "surface"
+        kopf.pack(fill="x")
+        titel = tk.Label(kopf, text="Ergebnisse",
+                         font=(ui.get("family", family), 11, "bold"))
+        titel.ui_key, titel.ui_fg = "surface", "primary"
+        titel.pack(side="left")
+        self.open_out_btn = ttk.Button(kopf, text="Ausgabeordner öffnen ↗",
+                                       command=self._open_output_dir)
+        self.open_out_btn.pack(side="right")
+        Tooltip(self.open_out_btn, "Öffnet den Ordner mit den erzeugten PDFs und der Status-CSV.")
 
         notebook = ttk.Notebook(card3.body)
         notebook.pack(fill="both", expand=True, pady=(4, 0))
@@ -343,7 +398,9 @@ class MainWindow:
         var = tk.StringVar()
         entry = ttk.Entry(row, textvariable=var)
         entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        ttk.Button(row, text="Durchsuchen", command=browse_cmd).pack(side="left")
+        browse = ttk.Button(row, text="Durchsuchen", command=browse_cmd)
+        browse.pack(side="left")
+        Tooltip(browse, f"{label} auswählen – oder die Datei/den Ordner ins Feld ziehen.")
         enable_dnd(entry, lambda paths_: drop_cb(paths_[0]))
         # Variablen referenzieren
         if "Foto" in label:
@@ -697,6 +754,43 @@ class MainWindow:
         except OSError as exc:
             messagebox.showerror(APP_TITLE, f"Export fehlgeschlagen:\n{exc}")
 
+    def _open_output_dir(self) -> None:
+        """Öffnet den Ausgabe-Ordner im Explorer."""
+        ziel = str(self.settings.output.get("target_dir") or "").strip()
+        path = Path(ziel) if ziel else Path(self.out_var.get().strip() or paths.default_output_dir())
+        if not path.is_dir():
+            messagebox.showinfo(
+                APP_TITLE,
+                "Der Ausgabe-Ordner existiert noch nicht.\n"
+                "Bitte zuerst einen Lauf starten oder in den Einstellungen wählen.")
+            return
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(str(path))  # noqa: S606
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except OSError as exc:
+            messagebox.showerror(
+                APP_TITLE,
+                f"Der Ordner konnte nicht geöffnet werden:\n{exc}\n\n"
+                f"Bitte manuell öffnen:\n{path}")
+
+    def _on_enter(self, _event=None) -> None:
+        """Enter startet den Lauf – außer in Eingabefeldern."""
+        fokus = self.root.focus_get()
+        if isinstance(fokus, (tk.Entry, tk.Text, ttk.Entry, ttk.Combobox)):
+            return
+        self._generate()
+
+    def _on_escape(self, _event=None) -> None:
+        """Esc bricht einen laufenden Durchlauf ab."""
+        worker = getattr(self, "_worker", None)
+        event = getattr(self, "_cancel_event", None)
+        if worker is not None and worker.is_alive() and event is not None and not event.is_set():
+            self._cancel_generation()
+
     def _open_settings(self) -> None:
         from .dialogs import SettingsDialog
 
@@ -747,6 +841,11 @@ class MainWindow:
 
     def _on_close(self) -> None:
         try:
+            from .dpi import format_geometry
+
+            root = self.root
+            self.settings.data["window_geometry"] = format_geometry(
+                root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y())
             self._save_paths()
             self.settings.save()
         except Exception:

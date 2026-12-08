@@ -71,3 +71,27 @@ def apply_scaling(root) -> float:
     except Exception:
         pass
     return max(1.0, dpi / DEFAULT_DPI)
+
+
+# ---------------------------------------------------------------------------
+# Fenstergemerke (Größe/Position) – rein rechnerisch, ohne tkinter
+# ---------------------------------------------------------------------------
+
+_GEOMETRY_RE = __import__("re").compile(r"^(\d+)x(\d+)([+-]\d+)([+-]\d+)$")
+
+
+def format_geometry(width: int, height: int, x: int, y: int) -> str:
+    """Fenstergeometrie als speicherbaren String (Tk-Syntax)."""
+    return f"{int(width)}x{int(height)}{int(x):+d}{int(y):+d}"
+
+
+def parse_geometry(value: str) -> tuple[int, int, int, int] | None:
+    """Parst 'WxH+X+Y' – None, wenn ungültig (dann Standard verwenden)."""
+    match = _GEOMETRY_RE.match(str(value or "").strip())
+    if not match:
+        return None
+    w, h, x, y = match.groups()
+    width, height = int(w), int(h)
+    if width < 200 or height < 150:      # unplausibel klein -> verwerfen
+        return None
+    return width, height, int(x), int(y)
