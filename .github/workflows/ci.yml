@@ -1,0 +1,69 @@
+# Kontinuierliche Prüfungen: Tests auf Linux UND Windows, dazu Lint/Typen.
+# Der Windows-EXE-Build mit GUI-Smoke läuft separat (build-windows.yml).
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/**"]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Werkzeuge installieren
+        run: pip install -r requirements-dev.txt
+
+      - name: Ruff (Stil und Fehler)
+        run: ruff check src tests
+
+      - name: Mypy (Typen)
+        run: mypy
+
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Pytest mit Abdeckung
+        run: python -m pytest --cov=dienstausweis --cov-report=term-missing --cov-report=xml
+
+      - name: Self-Test (Quelltext)
+        run: python -m dienstausweis --selftest
+        env:
+          PYTHONPATH: src
+
+      - name: Abdeckungsbericht sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.os }}
+          path: coverage.xml
+          if-no-files-found: ignore
