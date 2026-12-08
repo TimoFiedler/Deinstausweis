@@ -52,10 +52,16 @@ def score_match(filename: str, person: Person) -> float:
         if not variant:
             continue
         if file_norm == variant:
-            # Volle Punktzahl; reiner Nachname allein ist etwas weniger sicher
-            best = max(best, 1.0 if (n and v) or len(name_tokens) == 1 else 0.95)
+            if n and v and variant in (n + v, v + n):
+                best = max(best, 1.0)      # Vor- und Nachname vorhanden
+            else:
+                # Nur ein Namensteil im Dateinamen – bei zweiteiligen Namen
+                # etwas unsicherer (z. B. "Müller.jpg" bei "Müller Anna").
+                best = max(best, 1.0 if len(name_tokens) <= 1 else 0.95)
         elif variant in file_norm or file_norm in variant:
-            best = max(best, 0.8 * len(variant) / max(len(file_norm), 1) + 0.2)
+            # Teil-Übereinstimmung: nie als „sicher" werten (Deckel 0.95)
+            partial = 0.8 * len(variant) / max(len(file_norm), 1) + 0.2
+            best = max(best, min(0.95, partial))
 
     # Token-Sicht: Nachname und Vorname als eigene Teile
     if name_tokens and name_tokens <= file_tokens:

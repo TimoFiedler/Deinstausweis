@@ -207,7 +207,10 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
 
             persons: list[Person] = []
             for row_no, row in enumerate(data_rows, start=header_idx + 2):
-                get = lambda key: _cell_str(row[person_cols_map[key]]) if person_cols_map.get(key, -1) < len(row) else ""  # noqa: E731
+                def get(key: str) -> str:
+                    # Fehlende optionale Spalten liefern "" (kein KeyError)
+                    idx = person_cols_map.get(key)
+                    return _cell_str(row[idx]) if idx is not None and idx < len(row) else ""
                 nachname = get("nachname")
                 vorname = get("vorname")
                 if not nachname and not vorname:

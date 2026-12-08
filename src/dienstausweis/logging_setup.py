@@ -35,6 +35,7 @@ def setup_logging(level: str = "INFO", log_dir: Path | None = None) -> logging.L
         )
 
         log_dir = log_dir or paths.logs_dir()
+        Path(log_dir).mkdir(parents=True, exist_ok=True)
         log_file = Path(log_dir) / "dienstausweis.log"
         try:
             fh = logging.handlers.RotatingFileHandler(
