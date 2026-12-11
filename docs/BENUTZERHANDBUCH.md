@@ -91,6 +91,37 @@ Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
 - **Kartenfläche und Rundung**: Farbe der Karte (Hintergrund) und Eck-Rundung
   lassen sich direkt über „Kartenfläche“ und „Rundung“ einstellen.
 
+### Kreuze / Kästchen (Berechtigungen)
+
+Auf der Rückseite zeigt das Element **„Kreuz (Berechtigung)“** ein Kästchen –
+gesetzt erscheint eine Marke (Standard: **Kreuz**, wahlweise auch „Haken“ oder
+„Punkt“). Damit werden Berechtigungen wie auf der VLEXX-Rückseite abgehakt:
+**passend zu den Berechtigungen der jeweiligen Person** aus der
+Mitarbeiter.xlsx, pro Person also unterschiedlich.
+
+Der Zustand wird pro Element konfiguriert (Eigenschaften im Konfigurator):
+
+| Eigenschaft | Bedeutung |
+|---|---|
+| **Feld** | Datenquelle: `extras.<Spaltenname>` (z. B. eine 0/1-Spalte) – gesetzt bei 1/wahr/x/ja; oder `flex_items`, `kuerzel`, `kuerzel_klartext` – gesetzt, wenn der **Schlüssel** in der Liste der Person steht. **Leer** = statisches Kästchen. |
+| **Schlüssel** | Bei Listenfeldern der gesuchte Eintrag (Standard: der Text des Elements). Als Ersatz wird gleichnamig eine Extras-Spalte geprüft. |
+| **Standard** | Nur bei leerem Feld: Kästchen dauerhaft gesetzt. |
+| **Marke** | `kreuz`, `haken` oder `punkt`. |
+| Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
+
+Das Beispiel `examples/layout_vlexx.json` hat links neben jeder Berechtigung
+ein Kästchen, gebunden an `flex_items` mit dem jeweiligen Schlüssel. Wer eine
+feste Excel-Spalte binden möchte, nimmt `extras.<Spaltenname>` – die
+Spaltennamen der zuletzt gewählten Mitarbeiter.xlsx werden im Auswahlfeld
+direkt angeboten.
+
+### Zeilenumbruch
+
+Mehrzeilige Texte und Feldwerte werden automatisch in ihre Box eingepasst –
+bei Bedarf mit kleinerer Schrift. Umgebrochene Zeilen laufen **nie** in
+Nachbarelemente: Ein langer Tätigkeitswert endet über der Zeile
+„Personal-Nr.“, statt sie zu übermalen.
+
 ### Foto-Fenster
 
 Das Element „Foto-Fenster“ legt fest, wo das Passbild erscheint. Der automatische

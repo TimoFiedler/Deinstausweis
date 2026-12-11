@@ -3,6 +3,31 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.6.0] – 2026-12-07
+
+### Neu
+- **Berechtigungs-Kreuze (Rückseite)**: neues Layout-Element **„Kreuz
+  (Berechtigung)“** – ein Kästchen, das je Person passend zu ihren
+  Berechtigungen gesetzt erscheint (Marke: **Kreuz**/Haken/Punkt). Binding:
+  `extras.<Spaltenname>` (0/1-Spalte: gesetzt bei 1/wahr/x/ja) oder
+  `flex_items`/`kuerzel`-Mitgliedschaft per **Schlüssel**; statisch über
+  „Standard gesetzt“. Rahmen/Füllfarbe/-stärke/Rundung konfigurierbar.
+- Konfigurator: neue Eigenschaften „Schlüssel“, „Marke“, „Standard gesetzt“;
+  Beispielperson zeigt die Kreuze in der Vorschau.
+- `examples/layout_vlexx.json`: sechs Berechtigungs-Kästchen links neben den
+  Texten, gebunden an die Berechtigungen der Person.
+
+### Behoben
+- **Zeilenumbruch**: mehrzeilige Texte und Feldwerte werden automatisch in
+  ihre Box eingepasst (Schrift bei Bedarf kleiner) und beschnitten –
+  umgebrochene Zeilen laufen nicht mehr in Nachbarelemente (z. B. überlappte
+  „Erlösmanagement“ die Zeile „Personal-Nr.“).
+
+### Dokumentation
+- Benutzerhandbuch: Abschnitte „Kreuze / Kästchen (Berechtigungen)“ und
+  „Zeilenumbruch“; TECHNIK-Elementtypenliste aktualisiert.
+- Self-Test: neue Prüfung „Kreuz/Berechtigung und Zeilenumbruch“ – **25/25**.
+
 ## [1.5.0] – 2026-12-07
 
 ### Neu

@@ -35,7 +35,7 @@ Deinstausweis/
 │   ├── pdfout.py                 # Seitenraster, PDFs, Duplex, Einzeldateien
 │   ├── status.py                 # Statuszeilen + CSV-Export
 │   ├── pipeline.py               # Orchestrierung eines Laufs
-│   ├── selftest.py               # Testdaten + 24 Prüfungen + Bericht
+│   ├── selftest.py               # Testdaten + 25 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
 │       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
@@ -195,7 +195,12 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 }
 ```
 
-**Elementtypen**: `text`, `field`, `image`, `photo`, `rect`, `ellipse`, `line`.
+**Elementtypen**: `text`, `field`, `image`, `logo`, `photo`, `kreuz`, `rect`,
+`ellipse`, `line`. `kreuz` zeigt ein Berechtigungs-Kästchen, dessen Marke
+(X/Haken/Punkt) aus Personendaten (`extras.<Spalte>`, `flex_items`-Mitgliedschaft)
+oder statisch (`extra.checked`) folgt. Textelemente und Felder passen ihre
+Schrift automatisch an die Box an (Autofit) und werden beschnitten, sodass
+Umbrüche Nachbarelemente nie überlappen.
 **Felder**: `name`, `nachname`, `vorname`, `zugehoerigkeit`, `personalnummer`,
 `flex_items` (1-Tätigkeiten, mehrzeilig), `kuerzel`, `kuerzel_klartext`,
 `extras.<Spaltenname>`.
@@ -259,7 +264,7 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-24 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+25 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
 Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
 Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),

@@ -115,3 +115,22 @@ zwei Logos → zwei verschiedene PDFs“), Self-Test **24/24**, ruff/mypy ohne B
       (Tätigkeiten, Anschrift) stammen aus der Nutzer-Anlage.
 - [ ] Manueller Windows-Lauf: Logo-Dialog (Auswählen/Entfernen/Vorschau),
       Profilwechsel zeigt automatisch das jeweils andere Logo.
+
+---
+
+## Nachtrag: Berechtigungs-Kreuze & Zeilenumbruch (1.6.0)
+
+Geprüft (Automatik): 197 pytest grün (inkl. 14 Kreuz-/Umbruch-Tests,
+End-to-End „zwei Personen → unterschiedlich gesetzte Kreuze“), Self-Test
+**25/25**, ruff/mypy ohne Befund.
+
+### Offene Punkte (nicht verifiziert)
+- [ ] **Echte VLEXX-Mitarbeiter.xlsx lag nicht vor.** Das Beispiel bindet die
+      Kreuze über `flex_items`-Mitgliedschaft (Schlüssel = Berechtigungstext).
+      Ob die Spaltennamen der echten Excel genau diesen Texten entsprechen,
+      ist nicht geprüft; ggf. in **Einstellungen → FLEX-Labels** zuordnen oder
+      `extras.<Spaltenname>` als Feld setzen.
+- [ ] Manueller Windows-Lauf: Kreuze je Person korrekt gesetzt, Marke
+      (Kreuz/Haken/Punkt) sichtbar, Autofit bei langen Werten (z. B.
+      Tätigkeit „… Erlösmanagement“) ohne Überlappung auf dem echten Druck.
+- [ ] Prüffeld „Standard gesetzt“ (statische Kästchen) im Konfigurator.
