@@ -20,6 +20,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
+from ..rendering import _is_wahrwert as _ist_wahr
 from ..rendering import available_font_families, render_side
 from .common import ColorButton, LabeledEntry, mm_to_px_str
 
@@ -34,8 +35,8 @@ ALIGN_VALUES = ("left", "center", "right")
 VALIGN_VALUES = ("top", "middle", "bottom")
 ELEMENT_LABELS = {
     "text": "Text", "field": "Feld (Excel)", "image": "Bild",
-    "logo": "Logo (Profil)", "photo": "Foto-Fenster", "rect": "Rechteck",
-    "ellipse": "Ellipse", "line": "Linie",
+    "logo": "Logo (Profil)", "photo": "Foto-Fenster", "kreuz": "Kreuz (Berechtigung)",
+    "rect": "Rechteck", "ellipse": "Ellipse", "line": "Linie",
 }
 
 PREVIEW_DPI = 96
@@ -284,6 +285,12 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_btn"] = row("Rahmenfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
         self.props["border_width_mm"] = row("Rahmenstärke:", lambda r: ttk.Entry(r, width=8))
         self.props["corner_radius_mm"] = row("Rundung:", lambda r: ttk.Entry(r, width=8))
+        self.props["schluessel"] = row("Schlüssel:", lambda r: ttk.Entry(r))
+        self.props["marke"] = row("Marke:", lambda r: ttk.Combobox(
+            r, values=("kreuz", "haken", "punkt")))
+        self.props["checked_var"] = tk.BooleanVar(value=False)
+        self.props["checked_box"] = row("Standard:", lambda r: ttk.Checkbutton(
+            r, text="gesetzt", variable=self.props["checked_var"]))
 
         self.props["visible_var"] = tk.BooleanVar(value=True)
         row("Sichtbar:", lambda r: ttk.Checkbutton(
@@ -298,13 +305,14 @@ class LayoutConfigurator(tk.Toplevel):
         ttk.Button(frame, text="Werte übernehmen", command=self._apply_props).pack(fill="x", pady=6)
 
         for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
-                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
+                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm",
+                    "schluessel"):
             widget = self.props[key]
             widget.bind("<Return>", lambda e: self._apply_props())
             widget.bind("<FocusOut>", lambda e: self._apply_props())
-        for key in ("field", "font_family", "align", "valign"):
+        for key in ("field", "font_family", "align", "valign", "marke"):
             self.props[key].bind("<<ComboboxSelected>>", lambda e: self._apply_props())
-        for key in ("bold_var", "italic_var", "wrap_var", "visible_var"):
+        for key in ("bold_var", "italic_var", "wrap_var", "visible_var", "checked_var"):
             self.props[key].trace_add("write", lambda *_a: self._apply_props())
         for key in ("color_btn", "fill_btn", "border_btn"):
             self.props[key].configure(command=self._apply_props)
@@ -344,9 +352,13 @@ class LayoutConfigurator(tk.Toplevel):
     def _sample_person() -> Person:
         person = Person(nachname="Muster", vorname="Erika",
                         zugehoerigkeit="Musterbereich", personalnummer="P-12345")
-        person.flex_items = ["Kraftfahrer", "Service"]
+        person.flex_items = ["Kraftfahrer", "Service",
+                             "Eisenbahnbediensteter gem. § 64a EBO"]
         person.kuerzel = ["KF", "SE"]
         person.kuerzel_klartext = ["Kraftfahrer", "Servicekraft"]
+        person.extras = {"Tätigkeit": "Sachbearbeiterin",
+                         "Eisenbahnbediensteter gem. § 64a EBO": "1",
+                         "Presse": "0"}
         return person
 
     # ------------------------------------------------------------------
@@ -475,6 +487,10 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
         self.props["corner_radius_mm"].delete(0, "end")
         self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
+        self.props["schluessel"].delete(0, "end")
+        self.props["schluessel"].insert(0, str(e.extra.get("schluessel", "")))
+        self.props["marke"].set(str(e.extra.get("marke", "kreuz")))
+        self.props["checked_var"].set(_ist_wahr(str(e.extra.get("checked", ""))))
         self.props["visible_var"].set(e.visible)
 
     @staticmethod
@@ -510,6 +526,18 @@ class LayoutConfigurator(tk.Toplevel):
         e.border_color = self.props["border_btn"].get()
         e.border_width_mm = self._f(self.props["border_width_mm"], e.border_width_mm)
         e.corner_radius_mm = self._f(self.props["corner_radius_mm"], e.corner_radius_mm)
+        schluessel = self.props["schluessel"].get().strip()
+        if schluessel:
+            e.extra["schluessel"] = schluessel
+        else:
+            e.extra.pop("schluessel", None)
+        marke = (self.props["marke"].get() or "kreuz").strip().casefold()
+        if marke in ("kreuz", "haken", "punkt"):
+            e.extra["marke"] = marke
+        if self.props["checked_var"].get():
+            e.extra["checked"] = True
+        else:
+            e.extra.pop("checked", None)
         e.visible = bool(self.props["visible_var"].get())
         self.px_label.configure(
             text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
@@ -529,6 +557,11 @@ class LayoutConfigurator(tk.Toplevel):
             element.field = "name"
         elif type_name == "photo":
             element.w_mm, element.h_mm = 27.0, 36.0
+        elif type_name == "kreuz":
+            element.field = ""
+            element.w_mm, element.h_mm = 3.0, 3.0
+            element.border_color = "#333333"
+            element.border_width_mm = 0.3
         self._elements().append(element)
         self.selected = element
         self._refresh_element_list()

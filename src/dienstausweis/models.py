@@ -44,7 +44,7 @@ def migrate_dict(d: dict, art: str) -> tuple[dict, list[str]]:
 # Layout-Elemente
 # ---------------------------------------------------------------------------
 
-ELEMENT_TYPES = ("photo", "text", "field", "image", "logo", "rect", "ellipse", "line")
+ELEMENT_TYPES = ("photo", "text", "field", "image", "logo", "kreuz", "rect", "ellipse", "line")
 
 # Felder, die dynamisch aus der Mitarbeiter.xlsx befüllt werden können.
 DYNAMIC_FIELDS = (
