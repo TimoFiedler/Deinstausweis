@@ -110,6 +110,64 @@ def profile_path(profile_id: str) -> Path:
     return paths.profiles_dir() / f"{safe}.json"
 
 
+# ---------------------------------------------------------------------------
+# Profil-Logo (pro Profil eigenes Logo, portabel im Datenordner)
+# ---------------------------------------------------------------------------
+
+def logo_dir() -> Path:
+    """Ordner für Profil-Logos (neben den Profilen, reist mit dem Datenordner)."""
+    d = paths.profiles_dir() / "logos"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def logo_path(profile: Profile) -> Path | None:
+    """Löst das Logo des Profils auf (None, wenn keines gesetzt/lesbar)."""
+    rel = (getattr(profile, "logo", "") or "").strip()
+    if not rel:
+        return None
+    kandidat = Path(rel)
+    if not kandidat.is_absolute():
+        kandidat = paths.profiles_dir() / rel
+    return kandidat if kandidat.is_file() else None
+
+
+def load_profile_logo(profile: Profile):
+    """Lädt das Profil-Logo als PIL-Bild (RGBA) oder None."""
+    pfad = logo_path(profile)
+    if pfad is None:
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(str(pfad)) as img:
+            return img.convert("RGBA")
+    except Exception:
+        return None
+
+
+def set_profile_logo(profile: Profile, source: str | Path) -> Path:
+    """Übernimmt eine Logodatei ins Profil (Kopie als PNG im Datenordner)."""
+    from PIL import Image
+
+    ziel = logo_dir() / f"{profile.id}.png"
+    with Image.open(str(source)) as img:
+        img.convert("RGBA").save(ziel, "PNG")
+    profile.logo = f"logos/{profile.id}.png"
+    return ziel
+
+
+def clear_profile_logo(profile: Profile) -> None:
+    """Entfernt das Profil-Logo (Datei und Eintrag)."""
+    pfad = logo_path(profile)
+    if pfad is not None:
+        try:
+            pfad.unlink()
+        except OSError:
+            pass
+    profile.logo = ""
+
+
 def save_profile(profile: Profile) -> Path:
     path = profile_path(profile.id)
     path.write_text(json.dumps(profile.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")

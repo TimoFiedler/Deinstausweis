@@ -773,12 +773,14 @@ class MainWindow:
                 "für Fremdfotos gibt es keine Karten-Vorschau.")
 
     def _open_preview(self, record) -> None:
+        from ..profiles_io import load_profile_logo
         from .preview import PreviewDialog
 
         profile = self._current_profile()
         if not profile:
             return
-        PreviewDialog(self.root, record, profile.active_layout(), self.settings)
+        PreviewDialog(self.root, record, profile.active_layout(), self.settings,
+                      logo=load_profile_logo(profile))
 
     def _open_output_dir(self) -> None:
         """Öffnet den Ausgabe-Ordner im Explorer."""

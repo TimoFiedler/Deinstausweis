@@ -34,8 +34,8 @@ ALIGN_VALUES = ("left", "center", "right")
 VALIGN_VALUES = ("top", "middle", "bottom")
 ELEMENT_LABELS = {
     "text": "Text", "field": "Feld (Excel)", "image": "Bild",
-    "photo": "Foto-Fenster", "rect": "Rechteck", "ellipse": "Ellipse",
-    "line": "Linie",
+    "logo": "Logo (Profil)", "photo": "Foto-Fenster", "rect": "Rechteck",
+    "ellipse": "Ellipse", "line": "Linie",
 }
 
 PREVIEW_DPI = 96
@@ -52,6 +52,13 @@ class LayoutConfigurator(tk.Toplevel):
         self.layout: CardLayout = profile.active_layout()
         self.side = "front"
         self.selected: LayoutElement | None = None
+        self._profil_logo = None
+        try:
+            from ..profiles_io import load_profile_logo
+
+            self._profil_logo = load_profile_logo(profile)
+        except Exception:
+            self._profil_logo = None
         self._drag_start = None
         self._drag_pushed = False
         self._photo_ref = None      # Referenz gegen Garbage-Collection
@@ -350,7 +357,8 @@ class LayoutConfigurator(tk.Toplevel):
         layout = self.layout
         try:
             img = render_side(layout, self.side, self._sample_person(),
-                              self._sample_photo, dpi=PREVIEW_DPI, scale=1.0)
+                              self._sample_photo, dpi=PREVIEW_DPI, scale=1.0,
+                              logo=self._profil_logo)
         except Exception:
             return
 

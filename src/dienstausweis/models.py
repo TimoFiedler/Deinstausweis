@@ -214,6 +214,7 @@ class Profile:
     name: str = "Neues Profil"
     layouts: list[CardLayout] = dc_field(default_factory=list)
     active_layout_id: str = ""
+    logo: str = ""      # relativer Pfad zum Profil-Logo im Datenordner (z. B. "logos/x.png")
     extra: dict = dc_field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -239,6 +240,7 @@ class Profile:
             "name": self.name,
             "active_layout_id": self.active_layout_id,
             "layouts": [lay.to_dict() for lay in self.layouts],
+            **({"logo": self.logo} if self.logo else {}),
             **({"extra": dict(self.extra)} if self.extra else {}),
         }
 
@@ -250,6 +252,7 @@ class Profile:
             name=d.get("name", "Neues Profil"),
             layouts=[CardLayout.from_dict(x) for x in d.get("layouts", [])],
             active_layout_id=d.get("active_layout_id", ""),
+            logo=str(d.get("logo", "") or ""),
         )
         if "extra" in d:
             prof.extra = dict(d["extra"])

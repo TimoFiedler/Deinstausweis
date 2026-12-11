@@ -261,6 +261,19 @@ def _draw_photo_element(
             draw.rectangle([x0, y0, x0 + w, y0 + h], outline=color, width=width)
 
 
+def _paste_contained(canvas: Image.Image, img: Image.Image,
+                     element: LayoutElement, dpi: int) -> None:
+    """Passt ein Bild in das Element ein (Seitenverhältnis erhalten, mittig)."""
+    w = max(1, mm_to_px(element.w_mm, dpi))
+    h = max(1, mm_to_px(element.h_mm, dpi))
+    scale = min(w / img.width, h / img.height)
+    new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+    img = img.resize(new_size, Image.Resampling.LANCZOS)
+    x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
+    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2
+    canvas.paste(img, (x, y), img)
+
+
 def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int) -> None:
     if not element.src:
         return
@@ -268,15 +281,15 @@ def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int) -
         img = Image.open(element.src).convert("RGBA")
     except Exception:
         return
-    w = max(1, mm_to_px(element.w_mm, dpi))
-    h = max(1, mm_to_px(element.h_mm, dpi))
-    # Seitenverhältnis erhalten, mittig einpassen (contain)
-    scale = min(w / img.width, h / img.height)
-    new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
-    img = img.resize(new_size, Image.Resampling.LANCZOS)
-    x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
-    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2
-    canvas.paste(img, (x, y), img)
+    _paste_contained(canvas, img, element, dpi)
+
+
+def _draw_logo_element(canvas: Image.Image, element: LayoutElement,
+                       logo: Image.Image | None, dpi: int) -> None:
+    """Zeichnet das PROFIL-Logo (pro Profil eigenes Bild) in das Element."""
+    if logo is None:
+        return
+    _paste_contained(canvas, logo.convert("RGBA"), element, dpi)
 
 
 # ---------------------------------------------------------------------------
@@ -290,8 +303,14 @@ def render_side(
     photo: Image.Image | None = None,
     dpi: int = 300,
     scale: float = 1.0,
+    logo: Image.Image | None = None,
 ) -> Image.Image:
-    """Rendert Vorder- ('front') oder Rückseite ('back') als PIL-Bild."""
+    """Rendert Vorder- ('front') oder Rückseite ('back') als PIL-Bild.
+
+    logo: optionales Profil-Logo – wird von Elementen des Typs 'logo' sowie
+    von Bild-Elementen mit der Quelle 'profil-logo' verwendet. So zeigt
+    dasselbe Layout je Profil das passende Logo (VLEXX, LÄNDERBAHN …).
+    """
     w_px = max(1, int(round(mm_to_px(layout.card.get("width_mm", 85.6), dpi) * scale)))
     h_px = max(1, int(round(mm_to_px(layout.card.get("height_mm", 53.98), dpi) * scale)))
     bg = _hex_to_rgb(layout.card.get("background", "#ffffff"), (255, 255, 255))
@@ -305,8 +324,13 @@ def render_side(
             _draw_photo_element(canvas, element, photo, eff_dpi)
         elif element.type in ("text", "field"):
             _draw_text_element(canvas, element, person, eff_dpi)
+        elif element.type == "logo":
+            _draw_logo_element(canvas, element, logo, eff_dpi)
         elif element.type == "image":
-            _draw_image_element(canvas, element, eff_dpi)
+            if element.src == "profil-logo":
+                _draw_logo_element(canvas, element, logo, eff_dpi)
+            else:
+                _draw_image_element(canvas, element, eff_dpi)
         else:
             _draw_shape(ImageDraw.Draw(canvas), element, eff_dpi)
     return canvas

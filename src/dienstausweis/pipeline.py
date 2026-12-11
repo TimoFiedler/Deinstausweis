@@ -175,6 +175,13 @@ def run_generation(
     pw = layout.photo_window or {}
     front_images, back_images = [], []
 
+    # Profil-Logo (pro Profil eigenes Bild) für Logo-Elemente im Layout
+    from .profiles_io import load_profile_logo
+
+    profil_logo = load_profile_logo(profile)
+    if getattr(profile, "logo", "") and profil_logo is None:
+        log.warning("Profil-Logo ist gesetzt, aber nicht lesbar – Layout wird ohne Logo gerendert.")
+
     # Foto-Verarbeitung läuft in separaten Prozessen (echte Parallelität,
     # cv2/numpy rechnen sonst hinter der GIL serialisiert); die Auswertung
     # erfolgt weiterhin streng in Ausgabereihenfolge. Bei max_workers=1 oder
@@ -252,8 +259,8 @@ def run_generation(
 
             photo_img = record.photo.image if record.photo else None
             try:
-                front = render_side(layout, "front", person, photo_img, dpi=dpi)
-                back = render_side(layout, "back", person, photo_img, dpi=dpi)
+                front = render_side(layout, "front", person, photo_img, dpi=dpi, logo=profil_logo)
+                back = render_side(layout, "back", person, photo_img, dpi=dpi, logo=profil_logo)
             except Exception as exc:  # Sicherheitsnetz: weiße Karte statt Abbruch
                 log.error("Rendern fehlgeschlagen (Excel-Zeile %s): %s", person.row, exc)
                 result.errors.append(f"Karte konnte nicht gerendert werden (Excel-Zeile {person.row}).")
