@@ -35,7 +35,7 @@ Deinstausweis/
 │   ├── pdfout.py                 # Seitenraster, PDFs, Duplex, Einzeldateien
 │   ├── status.py                 # Statuszeilen + CSV-Export
 │   ├── pipeline.py               # Orchestrierung eines Laufs
-│   ├── selftest.py               # Testdaten + 22 Prüfungen + Bericht
+│   ├── selftest.py               # Testdaten + 24 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
 │       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
@@ -259,7 +259,7 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-23 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+24 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
 Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
 Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),

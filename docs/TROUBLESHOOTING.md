@@ -75,7 +75,7 @@ Einstellungen identische Ergebnisse.
 
 ## Weitere Hilfe
 
-- **Self-Test** (Extras → Self-Test oder `--selftest`): 23 Funktionstests
+- **Self-Test** (Extras → Self-Test oder `--selftest`): 24 Funktionstests
   mit erzeugten Testdaten – inkl. Schreibrechten, Formaten, Erkennung, PDF.
 - **Protokoll exportieren**: im Reiter „Protokoll“ – für Rückfragen.
 - [Benutzerhandbuch](BENUTZERHANDBUCH.md) · [Technik](TECHNIK.md)

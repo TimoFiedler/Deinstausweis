@@ -503,6 +503,35 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     check("Ausweis bauen (Vorder- und Rückseite)", t_render)
 
+    # ---- Profil-Logo (eigenes Logo je Profil) ------------------------
+    def t_logo():
+        from PIL import Image as PILImage
+
+        from .models import LayoutElement
+        from .profiles_io import clear_profile_logo, load_profile_logo, set_profile_logo
+
+        profile = create_default_profile("Logo")
+        lay = profile.active_layout()
+        lay.front_elements.append(LayoutElement(
+            type="logo", x_mm=55, y_mm=3, w_mm=25, h_mm=8))
+        logo_datei = workdir / "logo_test.png"
+        PILImage.new("RGB", (240, 80), (200, 30, 30)).save(logo_datei)
+        set_profile_logo(profile, logo_datei)
+        if load_profile_logo(profile) is None:
+            raise AssertionError("Profil-Logo wurde nicht gespeichert")
+        front = render_side(lay, "front", None, None, dpi=150, logo=load_profile_logo(profile))
+        # Logo-Region (oben rechts) muss die Logofarbe zeigen
+        region = front.crop((int(front.width * 0.60), 0, int(front.width * 0.95),
+                             int(front.height * 0.20))).convert("RGB")
+        daten: list = list(region.getdata())
+        rot = sum(1 for pxl in daten if pxl[0] > 150 and pxl[1] < 100)
+        if rot < 50:
+            raise AssertionError("Logo-Region ohne Logo – Profil-Logo nicht gerendert")
+        clear_profile_logo(profile)
+        return "Profil-Logo gesetzt, gerendert und entfernt"
+
+    check("Profil-Logo (eigenes Logo je Profil)", t_logo)
+
     # ---- Kompletter Lauf + PDFs -------------------------------------
     out_dir = workdir / "output"
     settings.output.update({

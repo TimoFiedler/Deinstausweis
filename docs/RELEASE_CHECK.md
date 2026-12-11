@@ -92,6 +92,26 @@ einem 8-Kern-PC steht aus (siehe offene Punkte).
       Speichern + Übernehmen; Rückseite FLEX/LÄNDERBAHN
 - [ ] PDF Front/Back identisch zu v1.3.0 (Duplex, Schnittmarken, Seitenmaß)
 - [ ] CSV-Export unverändert (Semikolon, UTF-8-BOM)
-- [ ] Self-Test-Button: 23/23
+- [ ] Self-Test-Button: 24/24
 - [ ] Nach dem Lauf: „Ausgabeordner öffnen“, Fensterposition beim Neustart
 - [ ] SmartScreen-Hinweis beim ersten Start der EXE (siehe TROUBLESHOOTING.md)
+
+---
+
+## Nachtrag: Profil-Logos (1.5.0)
+
+Geprüft (Automatik): 183 pytest grün (inkl. 7 Logo-Tests, End-to-End „zwei Profile →
+zwei Logos → zwei verschiedene PDFs“), Self-Test **24/24**, ruff/mypy ohne Befund.
+
+### Offene Punkte (nicht verifiziert)
+- [ ] **Echte Logo-Dateien**: Es lagen nur das Layout `Vlexx1.json` und Textvorgaben
+      vor, **keine Bilddateien**. `examples/logos` enthält neutrale Platzhalter
+      (Textbanner, ausdrücklich KEINE Nachbildung echter Markenlogos). Die
+      VLEXX-/LÄNDERBAHN-Markenlogos müssen über **Einstellungen → Logo** ersetzt
+      werden; Gestaltung/Freigabe der echten Logos ist nicht Teil dieses Checks.
+- [ ] **Layout `Vlexx1.json`** wurde importiert und die 26 Elemente wurden
+      maschinell geprüft (Koordinaten innerhalb der 85,6 × 53,98-mm-Karte), aber
+      **nicht gegen echte VLEXX-Mitarbeiterdaten/Fotos gerendert** – Inhalte
+      (Tätigkeiten, Anschrift) stammen aus der Nutzer-Anlage.
+- [ ] Manueller Windows-Lauf: Logo-Dialog (Auswählen/Entfernen/Vorschau),
+      Profilwechsel zeigt automatisch das jeweils andere Logo.

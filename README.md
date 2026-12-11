@@ -36,6 +36,10 @@ ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
 - **Layout-Konfigurator** – grafisch mit Live-Vorschau; Elemente per Drag & Drop und
   exakt per mm/px-Eingabe; pro Element Position, Größe, Abstände, Ausrichtung,
   Schriftart/-größe/-farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit.
+- **Eigenes Logo je Profil** – z. B. VLEXX-Logo im Profil „Vlexx“, LÄNDERBAHN-Logo im
+  Profil „Länderbahn“. Verwaltet unter **Einstellungen → Logo** (Vorschau, Auswählen,
+  Entfernen), angezeigt über das Layout-Element „Logo (Profil)“ oder ein Bild-Element
+  mit der Quelle „Profil-Logo“.
 - **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/automatisch nach
   Windows-Einstellung/individuelle Farben für Hintergrund, Akzent, Text, Eingabefelder)
   und Schriftgröße, mit sofortiger Vorschau. Das Fenster merkt sich Größe und Position.
@@ -109,10 +113,10 @@ EXE vor der Auslieferung mit `--selftest` und `--gui-smoke` geprüft. Die EXE wi
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests/          # 158 automatische Tests (inkl. Golden Images)
+python -m pytest tests/          # 183 automatische Tests (inkl. Golden Images)
 ruff check src tests             # Stil und echte Fehler
 mypy                             # Typenprüfung des Kerns
-python -m dienstausweis --selftest   # 23 Funktionstests mit Testdaten
+python -m dienstausweis --selftest   # 24 Funktionstests mit Testdaten
 ```
 
 Der CI-Workflow prüft Tests und Self-Test auf **Linux und Windows**;

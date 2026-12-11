@@ -40,6 +40,28 @@ Ein Layout besteht immer aus **Vorder- und Rückseite** plus:
 Layouts können einzeln exportiert/importiert werden
 („Layout exportieren …“ im Konfigurator).
 
+### Logos (pro Profil)
+
+Jedes Profil kann **ein eigenes Logo** tragen – z. B. das VLEXX-Logo im Profil
+„Vlexx“ und das LÄNDERBAHN-Logo im Profil „Länderbahn“. Das Logo wird als PNG
+im Ordner `data\profiles\logos` gespeichert und wandert beim Exportieren,
+Duplizieren und Löschen des Profils automatisch mit.
+
+- **Verwalten** über **Einstellungen → Logo**: Profil aus der Liste wählen,
+  Logo als PNG/JPG/BMP/TIFF auswählen oder entfernen. Die **Vorschau** zeigt
+  das Logo, wie es auf der Karte erscheint.
+- **Anzeigen** im Layout über das Element **„Logo (Profil)“** im
+  Layout-Konfigurator (Palette „Bild & Form“) – oder über ein normales
+  Bild-Element mit der Quelle **„Profil-Logo“**. Beide zeigen automatisch das
+  Logo des aktiven Profils: Beim Profilwechsel wechselt das Logo mit.
+- **Beispiel**: `examples/layout_vlexx.json` enthält oben rechts einen
+  Logo-Platzhalter; `examples/logos` enthält zwei neutrale Platzhalter-Logos
+  zum Ausprobieren. Die echten Markenlogos ersetzen die Platzhalter bequem
+  über **Einstellungen → Logo**.
+
+Logo-Bilder werden wie Fotos verlustfrei und seitenverhältnisgetreu in ihr
+Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
+
 ## 3. Layout-Konfigurator
 
 Öffnen über **„Layout-Konfigurator …“** im Hauptfenster.

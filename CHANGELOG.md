@@ -3,6 +3,26 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.5.0] – 2026-12-07
+
+### Neu
+- **Eigene Logos je Profil** („VLEXX bekommt sein Logo, die Länderbahn ihres“):
+  In **Einstellungen → Logo** wählt man pro Profil eine Logo-Datei (PNG/JPG/BMP/TIFF,
+  transparente PNGs möglich) – mit Vorschau, Auswählen und Entfernen. Das Logo wird
+  als PNG im Datenverzeichnis gespeichert und beim Exportieren/Duplizieren/Löschen
+  des Profils mitgeführt.
+- **Zwei Anzeige-Wege im Layout**: das neue Element **„Logo (Profil)“** (Palette
+  „Bild & Form“ im Konfigurator) oder ein normales **Bild-Element mit der Quelle
+  „Profil-Logo“**. Beide zeigen automatisch das Logo des aktiven Profils – beim
+  Profilwechsel wechselt das Logo mit. Einpass-Logik wie bei Bildern
+  (seitenverhältnisgetreu, kein Verzerren).
+- **Beispieldaten**: `examples/layout_vlexx.json` (VLEXX-Layout mit Logo-Platzhalter
+  oben rechts) und `examples/logos` mit zwei neutralen Platzhalter-Logos.
+
+### Dokumentation
+- Benutzerhandbuch: Abschnitt „Logos (pro Profil)“; README-Übersicht ergänzt.
+- Self-Test: neue Prüfung „Profil-Logo (eigenes Logo je Profil)“ – jetzt **24/24**.
+
 ## [1.4.0] – 2026-12-07
 
 Vollversion: Darstellung, Barrierefreiheit, Konfigurator-Komfort und
