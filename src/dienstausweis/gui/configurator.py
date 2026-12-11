@@ -13,12 +13,14 @@
 
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
+from ..rendering import _is_wahrwert as _ist_wahr
 from ..rendering import available_font_families, render_side
 from .common import ColorButton, LabeledEntry, mm_to_px_str
 
@@ -33,8 +35,8 @@ ALIGN_VALUES = ("left", "center", "right")
 VALIGN_VALUES = ("top", "middle", "bottom")
 ELEMENT_LABELS = {
     "text": "Text", "field": "Feld (Excel)", "image": "Bild",
-    "photo": "Foto-Fenster", "rect": "Rechteck", "ellipse": "Ellipse",
-    "line": "Linie",
+    "logo": "Logo (Profil)", "photo": "Foto-Fenster", "kreuz": "Kreuz (Berechtigung)",
+    "rect": "Rechteck", "ellipse": "Ellipse", "line": "Linie",
 }
 
 PREVIEW_DPI = 96
@@ -51,13 +53,28 @@ class LayoutConfigurator(tk.Toplevel):
         self.layout: CardLayout = profile.active_layout()
         self.side = "front"
         self.selected: LayoutElement | None = None
+        self._profil_logo = None
+        try:
+            from ..profiles_io import load_profile_logo
+
+            self._profil_logo = load_profile_logo(profile)
+        except Exception:
+            self._profil_logo = None
         self._drag_start = None
+        self._drag_pushed = False
         self._photo_ref = None      # Referenz gegen Garbage-Collection
         self._sample_photo = None
+        # Undo/Redo (Snapshot-basiert) und Raster/Einrasten
+        self._undo_stack: list[dict] = []
+        self._redo_stack: list[dict] = []
+        self._snap_time = 0.0
+        self.snap_var = tk.BooleanVar(master=self, value=True)
 
         self.title(f"Layout-Konfigurator – {profile.name}")
-        self.geometry("1240x760")
-        self.minsize(1100, 680)
+        from .dpi import fit_window
+
+        fit_window(self, 1240, 760)   # passt auch auf 1366×768 vollständig
+        self.minsize(940, 540)
 
         self._build_ui()
         self._load_sample_photo()
@@ -182,6 +199,18 @@ class LayoutConfigurator(tk.Toplevel):
         # Vorschau
         center = ttk.Frame(main)
         main.add(center, weight=4)
+        werkzeug = ttk.Frame(center)
+        werkzeug.pack(fill="x", pady=(0, 2))
+        self.undo_btn = ttk.Button(werkzeug, text="⟲ Rückgängig", width=14,
+                                   command=self.undo)
+        self.undo_btn.pack(side="left")
+        self.redo_btn = ttk.Button(werkzeug, text="⟳ Wiederholen", width=14,
+                                   command=self.redo)
+        self.redo_btn.pack(side="left", padx=(4, 12))
+        ttk.Checkbutton(werkzeug, text="Raster & Einrasten (1 mm)",
+                        variable=self.snap_var,
+                        command=self._redraw).pack(side="left")
+        ttk.Label(werkzeug, text="  Strg+Z / Strg+Y").pack(side="left")
         self.canvas = tk.Canvas(center, background="#e8e8e8", highlightthickness=1,
                                 highlightbackground="#aaaaaa")
         self.canvas.pack(fill="both", expand=True)
@@ -189,6 +218,10 @@ class LayoutConfigurator(tk.Toplevel):
         self.canvas.bind("<B1-Motion>", self._on_canvas_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_canvas_release)
         self.canvas.bind("<Configure>", lambda e: self._redraw())
+        self.bind("<Control-z>", lambda e: self.undo())
+        self.bind("<Control-y>", lambda e: self.redo())
+        self.bind("<Control-Shift-Z>", lambda e: self.redo())
+        self._update_undo_buttons()
 
         # Eigenschaften
         right = ttk.Frame(main)
@@ -252,6 +285,12 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_btn"] = row("Rahmenfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
         self.props["border_width_mm"] = row("Rahmenstärke:", lambda r: ttk.Entry(r, width=8))
         self.props["corner_radius_mm"] = row("Rundung:", lambda r: ttk.Entry(r, width=8))
+        self.props["schluessel"] = row("Schlüssel:", lambda r: ttk.Entry(r))
+        self.props["marke"] = row("Marke:", lambda r: ttk.Combobox(
+            r, values=("kreuz", "haken", "punkt")))
+        self.props["checked_var"] = tk.BooleanVar(value=False)
+        self.props["checked_box"] = row("Standard:", lambda r: ttk.Checkbutton(
+            r, text="gesetzt", variable=self.props["checked_var"]))
 
         self.props["visible_var"] = tk.BooleanVar(value=True)
         row("Sichtbar:", lambda r: ttk.Checkbutton(
@@ -266,13 +305,14 @@ class LayoutConfigurator(tk.Toplevel):
         ttk.Button(frame, text="Werte übernehmen", command=self._apply_props).pack(fill="x", pady=6)
 
         for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
-                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
+                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm",
+                    "schluessel"):
             widget = self.props[key]
             widget.bind("<Return>", lambda e: self._apply_props())
             widget.bind("<FocusOut>", lambda e: self._apply_props())
-        for key in ("field", "font_family", "align", "valign"):
+        for key in ("field", "font_family", "align", "valign", "marke"):
             self.props[key].bind("<<ComboboxSelected>>", lambda e: self._apply_props())
-        for key in ("bold_var", "italic_var", "wrap_var", "visible_var"):
+        for key in ("bold_var", "italic_var", "wrap_var", "visible_var", "checked_var"):
             self.props[key].trace_add("write", lambda *_a: self._apply_props())
         for key in ("color_btn", "fill_btn", "border_btn"):
             self.props[key].configure(command=self._apply_props)
@@ -312,9 +352,13 @@ class LayoutConfigurator(tk.Toplevel):
     def _sample_person() -> Person:
         person = Person(nachname="Muster", vorname="Erika",
                         zugehoerigkeit="Musterbereich", personalnummer="P-12345")
-        person.flex_items = ["Kraftfahrer", "Service"]
+        person.flex_items = ["Kraftfahrer", "Service",
+                             "Eisenbahnbediensteter gem. § 64a EBO"]
         person.kuerzel = ["KF", "SE"]
         person.kuerzel_klartext = ["Kraftfahrer", "Servicekraft"]
+        person.extras = {"Tätigkeit": "Sachbearbeiterin",
+                         "Eisenbahnbediensteter gem. § 64a EBO": "1",
+                         "Presse": "0"}
         return person
 
     # ------------------------------------------------------------------
@@ -325,7 +369,8 @@ class LayoutConfigurator(tk.Toplevel):
         layout = self.layout
         try:
             img = render_side(layout, self.side, self._sample_person(),
-                              self._sample_photo, dpi=PREVIEW_DPI, scale=1.0)
+                              self._sample_photo, dpi=PREVIEW_DPI, scale=1.0,
+                              logo=self._profil_logo)
         except Exception:
             return
 
@@ -341,6 +386,24 @@ class LayoutConfigurator(tk.Toplevel):
         oy = (ch - scaled.height) // 2
         self._origin = (ox, oy)
         self.canvas.create_image(ox, oy, image=self._photo_ref, anchor="nw")
+
+        # Raster (5-mm-Schritt) über der Karte, wenn aktiviert
+        if self.snap_var.get():
+            px_per_mm = PREVIEW_DPI / 25.4 * scale
+            card_w = float(self.layout.card.get("width_mm", 85.6))
+            card_h = float(self.layout.card.get("height_mm", 53.98))
+            mm = 5
+            while mm < card_w:
+                x = ox + mm * px_per_mm
+                self.canvas.create_line(x, oy, x, oy + card_h * px_per_mm,
+                                        fill="#94a3b8", dash=(1, 3))
+                mm += 5
+            mm = 5
+            while mm < card_h:
+                y = oy + mm * px_per_mm
+                self.canvas.create_line(ox, y, ox + card_w * px_per_mm, y,
+                                        fill="#94a3b8", dash=(1, 3))
+                mm += 5
 
         if self.selected is not None and self.selected.visible:
             e = self.selected
@@ -424,6 +487,10 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
         self.props["corner_radius_mm"].delete(0, "end")
         self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
+        self.props["schluessel"].delete(0, "end")
+        self.props["schluessel"].insert(0, str(e.extra.get("schluessel", "")))
+        self.props["marke"].set(str(e.extra.get("marke", "kreuz")))
+        self.props["checked_var"].set(_ist_wahr(str(e.extra.get("checked", ""))))
         self.props["visible_var"].set(e.visible)
 
     @staticmethod
@@ -437,6 +504,7 @@ class LayoutConfigurator(tk.Toplevel):
         e = self.selected
         if e is None:
             return
+        self._push_undo(coalesce=True)
         e.x_mm = self._f(self.props["x"], e.x_mm)
         e.y_mm = self._f(self.props["y"], e.y_mm)
         e.w_mm = self._f(self.props["w"], e.w_mm)
@@ -458,6 +526,18 @@ class LayoutConfigurator(tk.Toplevel):
         e.border_color = self.props["border_btn"].get()
         e.border_width_mm = self._f(self.props["border_width_mm"], e.border_width_mm)
         e.corner_radius_mm = self._f(self.props["corner_radius_mm"], e.corner_radius_mm)
+        schluessel = self.props["schluessel"].get().strip()
+        if schluessel:
+            e.extra["schluessel"] = schluessel
+        else:
+            e.extra.pop("schluessel", None)
+        marke = (self.props["marke"].get() or "kreuz").strip().casefold()
+        if marke in ("kreuz", "haken", "punkt"):
+            e.extra["marke"] = marke
+        if self.props["checked_var"].get():
+            e.extra["checked"] = True
+        else:
+            e.extra.pop("checked", None)
         e.visible = bool(self.props["visible_var"].get())
         self.px_label.configure(
             text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
@@ -468,6 +548,7 @@ class LayoutConfigurator(tk.Toplevel):
     # Elementaktionen
     # ------------------------------------------------------------------
     def _add_element(self) -> None:
+        self._push_undo()
         type_name = self.new_type_var.get()
         element = LayoutElement(type=type_name, x_mm=5, y_mm=5, w_mm=30, h_mm=10)
         if type_name == "text":
@@ -476,6 +557,11 @@ class LayoutConfigurator(tk.Toplevel):
             element.field = "name"
         elif type_name == "photo":
             element.w_mm, element.h_mm = 27.0, 36.0
+        elif type_name == "kreuz":
+            element.field = ""
+            element.w_mm, element.h_mm = 3.0, 3.0
+            element.border_color = "#333333"
+            element.border_width_mm = 0.3
         self._elements().append(element)
         self.selected = element
         self._refresh_element_list()
@@ -485,6 +571,7 @@ class LayoutConfigurator(tk.Toplevel):
     def _dup_element(self) -> None:
         if self.selected is None:
             return
+        self._push_undo()
         copy = self.selected.copy()
         copy.x_mm += 2.0
         copy.y_mm += 2.0
@@ -496,6 +583,7 @@ class LayoutConfigurator(tk.Toplevel):
     def _del_element(self) -> None:
         if self.selected is None:
             return
+        self._push_undo()
         elements = self._elements()
         if self.selected in elements:
             elements.remove(self.selected)
@@ -506,6 +594,7 @@ class LayoutConfigurator(tk.Toplevel):
     def _move_element(self, direction: int) -> None:
         if self.selected is None:
             return
+        self._push_undo()
         elements = self._elements()
         if self.selected not in elements:
             return
@@ -532,6 +621,7 @@ class LayoutConfigurator(tk.Toplevel):
         element = self._hit_test(event.x, event.y)
         self.selected = element
         self._drag_start = (event.x, event.y)
+        self._drag_pushed = False
         if element is not None:
             self._load_props()
             self._refresh_element_list()
@@ -540,28 +630,90 @@ class LayoutConfigurator(tk.Toplevel):
     def _on_canvas_drag(self, event) -> None:
         if self.selected is None or self._drag_start is None:
             return
+        if not self._drag_pushed:
+            self._push_undo()          # genau ein Rückgängig-Schritt je Ziehen
+            self._drag_pushed = True
         scale = getattr(self, "_scale", 1.0)
         dx_mm = (event.x - self._drag_start[0]) / (PREVIEW_DPI / 25.4 * scale)
         dy_mm = (event.y - self._drag_start[1]) / (PREVIEW_DPI / 25.4 * scale)
         self.selected.x_mm = round(self.selected.x_mm + dx_mm, 2)
         self.selected.y_mm = round(self.selected.y_mm + dy_mm, 2)
+        if self.snap_var.get():        # Einrasten auf 1-mm-Raster
+            self.selected.x_mm = round(self.selected.x_mm)
+            self.selected.y_mm = round(self.selected.y_mm)
         self._drag_start = (event.x, event.y)
         self._load_props()
         self._redraw()
 
     def _on_canvas_release(self, _event) -> None:
         self._drag_start = None
+        self._drag_pushed = False
+
+    # ------------------------------------------------------------------
+    # Undo/Redo
+    # ------------------------------------------------------------------
+    def _snapshot(self) -> dict:
+        return self.layout.to_dict()
+
+    def _push_undo(self, coalesce: bool = False) -> None:
+        """Legt den Zustand VOR der Änderung auf den Undo-Stapel.
+
+        coalesce=True fasst schnelle Folgeänderungen (z. B. Tippen in
+        Zahlenfeldern) zu einem einzigen Rückgängig-Schritt zusammen.
+        """
+        jetzt = time.time()
+        if coalesce and self._undo_stack and (jetzt - self._snap_time) < 1.0:
+            self._snap_time = jetzt
+            return
+        self._undo_stack.append(self._snapshot())
+        if len(self._undo_stack) > 50:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+        self._snap_time = jetzt
+        self._update_undo_buttons()
+
+    def _restore(self, data: dict) -> None:
+        neu = CardLayout.from_dict(data)
+        self.layout.__dict__.update(neu.__dict__)   # im Profil-Objekt bleiben
+        self.selected = None
+        self._sync_card_widgets()
+        self._refresh_element_list()
+        self._load_props()
+        self._redraw()
+
+    def undo(self, _event=None) -> None:
+        if not self._undo_stack:
+            return
+        self._redo_stack.append(self._snapshot())
+        self._restore(self._undo_stack.pop())
+        self._update_undo_buttons()
+
+    def redo(self, _event=None) -> None:
+        if not self._redo_stack:
+            return
+        self._undo_stack.append(self._snapshot())
+        self._restore(self._redo_stack.pop())
+        self._update_undo_buttons()
+
+    def _update_undo_buttons(self) -> None:
+        try:
+            self.undo_btn.configure(state="normal" if self._undo_stack else "disabled")
+            self.redo_btn.configure(state="normal" if self._redo_stack else "disabled")
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Layout-Aktionen
     # ------------------------------------------------------------------
     def _apply_card_size(self) -> None:
+        self._push_undo(coalesce=True)
         self.layout.card["width_mm"] = self.card_w.get_float(85.6)
         self.layout.card["height_mm"] = self.card_h.get_float(53.98)
         self._redraw()
 
     def _apply_card_look(self) -> None:
         """Kartenfarbe und Eck-Rundung übernehmen."""
+        self._push_undo(coalesce=True)
         self.layout.card["background"] = self.card_bg_btn.get() or "#ffffff"
         try:
             self.layout.card["corner_radius_mm"] = float(
@@ -591,6 +743,7 @@ class LayoutConfigurator(tk.Toplevel):
             self._apply_card_size()
 
     def _apply_photo_window(self) -> None:
+        self._push_undo(coalesce=True)
         try:
             self.layout.photo_window["eye_height_ratio"] = float(self.eye_var.get().replace(",", ".")) / 100.0
         except ValueError:
@@ -605,6 +758,7 @@ class LayoutConfigurator(tk.Toplevel):
             pass
 
     def _apply_back_format(self) -> None:
+        self._push_undo(coalesce=True)
         self.layout.back_format = self.back_format_var.get()
 
     def _on_side(self) -> None:

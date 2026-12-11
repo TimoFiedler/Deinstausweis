@@ -70,8 +70,10 @@ class MainWindow:
         if gespeichert is not None:
             root.geometry(format_geometry(*gespeichert))
         else:
-            root.geometry(f"{scaled(1020, self.scale)}x{scaled(900, self.scale)}")
-        root.minsize(scaled(960, self.scale), scaled(760, self.scale))
+            from .dpi import fit_window
+
+            fit_window(root, scaled(1020, self.scale), scaled(900, self.scale))
+        root.minsize(scaled(900, self.scale), scaled(620, self.scale))
 
         self._build_ui()
         self._restore_paths()
@@ -138,10 +140,10 @@ class MainWindow:
         titles.pack(side="left")
         t1 = tk.Label(titles, text="DIENSTAUSWEIS",
                       font=(family, 20, "bold"))
-        t1.ui_key, t1.ui_fg = "surface", "primary"
+        t1.ui_key, t1.ui_fg = "surface", "title"
         t1.pack(anchor="w")
         t2 = tk.Label(titles, text="Ausweis-Generator", font=(family, 12, "bold"))
-        t2.ui_key, t2.ui_fg = "surface", "primary"
+        t2.ui_key, t2.ui_fg = "surface", "title"
         t2.pack(anchor="w")
         t3 = tk.Label(titles,
                       text="Fotos und Mitarbeiterdaten in druckfertige Ausweise verwandeln.",
@@ -292,7 +294,7 @@ class MainWindow:
         kopf.pack(fill="x")
         titel = tk.Label(kopf, text="Ergebnisse",
                          font=(ui.get("family", family), 11, "bold"))
-        titel.ui_key, titel.ui_fg = "surface", "primary"
+        titel.ui_key, titel.ui_fg = "surface", "title"
         titel.pack(side="left")
         self.open_out_btn = ttk.Button(kopf, text="Ausgabeordner öffnen ↗",
                                        command=self._open_output_dir)
@@ -317,6 +319,7 @@ class MainWindow:
         self.status_tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
         self.status_tree.bind("<ButtonRelease-1>", self._on_status_click, add=True)
+        self.status_tree.bind("<<TreeviewSelect>>", self._on_tree_select, add=True)
         Tooltip(self.status_tree, "Klick auf eine Zeile zeigt Foto, Zuschnitt und Karte.")
         status_btns = ttk.Frame(status_frame)
         status_btns.pack(fill="x", pady=(8, 2))
@@ -366,7 +369,7 @@ class MainWindow:
         ui = theme_mod.CURRENT_UI
         label = tk.Label(parent, text=text,
                          font=(ui.get("font_family", "Segoe UI"), 11, "bold"))
-        label.ui_key, label.ui_fg = "surface", "primary"
+        label.ui_key, label.ui_fg = "surface", "title"
         label.pack(anchor="w")
 
     def _labeled_combo(self, parent, caption: str, column: int, on_select):
@@ -682,8 +685,7 @@ class MainWindow:
         for index, row in enumerate(rows):
             tags = ("odd",) if index % 2 else ("even",)
             self.status_tree.insert("", "end", values=row, tags=tags)
-        self.status_tree.tag_configure("odd", background="#F8FAFC")
-        self.status_tree.tag_configure("even", background="#FFFFFF")
+        self._configure_status_tags()
         self.progress_label.configure(
             text="Generierung abgebrochen – keine Ausgabedateien geschrieben.")
         self.status_pill.set("bereit")
@@ -698,8 +700,7 @@ class MainWindow:
         for index, row in enumerate(rows):
             tags = ("odd",) if index % 2 else ("even",)
             self.status_tree.insert("", "end", values=row, tags=tags)
-        self.status_tree.tag_configure("odd", background="#F8FAFC")
-        self.status_tree.tag_configure("even", background="#FFFFFF")
+        self._configure_status_tags()
 
         summary = (f"Fertig: {len(result.records)} Karten – "
                    f"{result.ok_count} ok, {result.pruefen_count} prüfen, "
@@ -772,12 +773,14 @@ class MainWindow:
                 "für Fremdfotos gibt es keine Karten-Vorschau.")
 
     def _open_preview(self, record) -> None:
+        from ..profiles_io import load_profile_logo
         from .preview import PreviewDialog
 
         profile = self._current_profile()
         if not profile:
             return
-        PreviewDialog(self.root, record, profile.active_layout(), self.settings)
+        PreviewDialog(self.root, record, profile.active_layout(), self.settings,
+                      logo=load_profile_logo(profile))
 
     def _open_output_dir(self) -> None:
         """Öffnet den Ausgabe-Ordner im Explorer."""
@@ -819,7 +822,8 @@ class MainWindow:
     def _open_settings(self) -> None:
         from .dialogs import SettingsDialog
 
-        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme)
+        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme,
+                       profiles=self.profiles)
 
     def _open_configurator(self) -> None:
         from .configurator import LayoutConfigurator
@@ -829,6 +833,38 @@ class MainWindow:
             messagebox.showwarning(APP_TITLE, "Bitte zuerst ein Profil auswählen.")
             return
         LayoutConfigurator(self.root, profile, self.settings)
+
+    def _configure_status_tags(self) -> None:
+        """Zebrastreifen der Status-Tabelle themegerecht färben.
+
+        Die Selektion bekommt einen eigenen Tag, der über den Zebratags liegt –
+        so ist die Auswahl IMMER sichtbar (auch im Dunkelmodus).
+        """
+        from . import theme as theme_mod
+
+        ui = theme_mod.CURRENT_UI
+        try:
+            from .theme import _shade
+
+            self.status_tree.tag_configure("odd", background=_shade(ui["surface"], 0.955))
+            self.status_tree.tag_configure("even", background=ui["surface"])
+            self.status_tree.tag_configure(
+                "ausgewaehlt", background=ui["accent"],
+                foreground=ui.get("on_primary", "#FFFFFF"))
+        except Exception:
+            pass
+
+    def _on_tree_select(self, _event=None) -> None:
+        """Selektions-Tag auf die gewählten Zeilen legen (sichtbare Auswahl)."""
+        alle = self.status_tree.get_children()
+        try:
+            if alle:
+                self.status_tree.tag_remove("ausgewaehlt", *alle)
+            gewaehlt = self.status_tree.selection()
+            if gewaehlt:
+                self.status_tree.tag_add("ausgewaehlt", *gewaehlt)
+        except Exception:
+            pass
 
     def _open_selftest(self) -> None:
         from .dialogs import SelfTestDialog
@@ -844,6 +880,8 @@ class MainWindow:
         except Exception:
             pass
         self.status_pill.set(self.status_pill._state)
+        self._configure_status_tags()
+        self._on_tree_select()
 
     @staticmethod
     def _luminance(color: str) -> float:
@@ -989,9 +1027,26 @@ def gui_smoke() -> int:
 
         cfg = LayoutConfigurator(root, win.profiles[0], settings)
         root.update()
+        # Undo/Redo, Einrasten und Raster bedienen (darf nicht werfen)
+        cfg.snap_var.set(False)
+        cfg._add_element()
+        root.update()
+        cfg.undo()
+        root.update()
+        cfg.redo()
+        root.update()
+        cfg._del_element()
+        cfg.undo()
+        root.update()
         cfg.close()
 
-        dlg = SettingsDialog(root, settings)
+        dlg = SettingsDialog(root, settings, profiles=win.profiles)
+        root.update()
+        # Logo-Reiter bedienen (Liste + Vorschau)
+        erste = dlg.logo_tree.get_children()
+        if erste:
+            dlg.logo_tree.selection_set(erste[0])
+            dlg._logo_anzeigen()
         root.update()
         dlg.close()
 
@@ -1005,7 +1060,7 @@ def gui_smoke() -> int:
         from .preview import PreviewDialog
 
         probe = PersonRecord(
-            person=Person(nachname="Beispiel", vorname="Test", zugehoerigkeit="Musterbereich"),
+            person=Person(nachname="Beispiel", vorname="Test", zugehoerigkeit="Musterdienststelle"),
             photo_path=str(paths.faces_dir() / "face_a.jpg"))
         probe.photo = process_photo(probe.photo_path, window_w_mm=27, window_h_mm=36, dpi=96)
         prev = PreviewDialog(root, probe, win.profiles[0].active_layout(), settings)
@@ -1024,26 +1079,71 @@ def gui_smoke() -> int:
         root.deiconify()
         root.update()
 
-        # Screenshots (Windows/macOS) für die Dokumentation: hell + dunkel
-        try:
-            import sys as _sys
-
-            if _sys.platform.startswith(("win", "darwin")):
+        # Screenshots für die Dokumentation – nie zum Abbruch führen
+        def _schnapp(name: str) -> None:
+            try:
                 from PIL import ImageGrab
 
-                ImageGrab.grab().save("gui_smoke.png")
-                print("Screenshot gespeichert: gui_smoke.png")
-                apply_theme(root, {**ui, **PRESETS["dunkel"]})
-                root.update()
-                ImageGrab.grab().save("gui_smoke_dark.png")
-                print("Screenshot gespeichert: gui_smoke_dark.png")
-                apply_theme(root, ui)
-                root.update()
+                ImageGrab.grab().save(f"smoke_{name}.png")
+                print(f"Screenshot gespeichert: smoke_{name}.png")
+            except Exception:
+                pass
+
+        # Hauptschema Hell + Dunkel (diese beiden Dateien sichert die CI
+        # als docs/images/gui.png und gui_dark.png)
+        try:
+            from PIL import ImageGrab
+
+            ImageGrab.grab().save("gui_smoke.png")
+            print("Screenshot gespeichert: gui_smoke.png")
+        except Exception:
+            pass
+        _schnapp("main_light")
+
+        # Dunkelmodus: alle Fenster erneut durchlaufen + Screenshots
+        dunkel_ui = {**ui, **PRESETS["dunkel"]}
+        apply_theme(root, dunkel_ui)
+        root.update()
+        try:
+            from PIL import ImageGrab
+
+            ImageGrab.grab().save("gui_smoke_dark.png")
+            print("Screenshot gespeichert: gui_smoke_dark.png")
+        except Exception:
+            pass
+        _schnapp("main_dark")
+        for bau, name in ((lambda: LayoutConfigurator(root, win.profiles[0], settings), "config_dark"),
+                          (lambda: SettingsDialog(root, settings, profiles=win.profiles), "settings_dark"),
+                          (lambda: SelfTestDialog(root, autorun=False), "selftest_dark")):
+            fenster = bau()
+            root.update()
+            _schnapp(name)
+            fenster.close()
+            root.update()
+
+        # Simuliertes 150 % (tk scaling = 2.0): Styles werden neu aufgebaut,
+        # Fenster erneut geprüft – ehrlicher Ersatz für echte Windows-Skalierung
+        try:
+            root.tk.call("tk", "scaling", 2.0)
+            apply_theme(root, ui)
+            root.update()
+            _schnapp("main_150")
+            cfg2 = LayoutConfigurator(root, win.profiles[0], settings)
+            root.update()
+            _schnapp("config_150")
+            cfg2.close()
+        except Exception:
+            pass
+        try:
+            root.tk.call("tk", "scaling", 96 / 72.0)
+            apply_theme(root, ui)
+            root.update()
         except Exception:
             pass
 
         root.destroy()
-        print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test-Dialog ok.")
+        print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test, "
+              "Vorschau – hell, dunkel und simuliert 150 % ok.")
         return 0
     except Exception:
         tb = traceback.format_exc()

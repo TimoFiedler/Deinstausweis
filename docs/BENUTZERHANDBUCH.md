@@ -40,6 +40,28 @@ Ein Layout besteht immer aus **Vorder- und Rückseite** plus:
 Layouts können einzeln exportiert/importiert werden
 („Layout exportieren …“ im Konfigurator).
 
+### Logos (pro Profil)
+
+Jedes Profil kann **ein eigenes Logo** tragen – z. B. das VLEXX-Logo im Profil
+„Vlexx“ und das LÄNDERBAHN-Logo im Profil „Länderbahn“. Das Logo wird als PNG
+im Ordner `data\profiles\logos` gespeichert und wandert beim Exportieren,
+Duplizieren und Löschen des Profils automatisch mit.
+
+- **Verwalten** über **Einstellungen → Logo**: Profil aus der Liste wählen,
+  Logo als PNG/JPG/BMP/TIFF auswählen oder entfernen. Die **Vorschau** zeigt
+  das Logo, wie es auf der Karte erscheint.
+- **Anzeigen** im Layout über das Element **„Logo (Profil)“** im
+  Layout-Konfigurator (Palette „Bild & Form“) – oder über ein normales
+  Bild-Element mit der Quelle **„Profil-Logo“**. Beide zeigen automatisch das
+  Logo des aktiven Profils: Beim Profilwechsel wechselt das Logo mit.
+- **Beispiel**: `examples/layout_vlexx.json` enthält oben rechts einen
+  Logo-Platzhalter; `examples/logos` enthält zwei neutrale Platzhalter-Logos
+  zum Ausprobieren. Die echten Markenlogos ersetzen die Platzhalter bequem
+  über **Einstellungen → Logo**.
+
+Logo-Bilder werden wie Fotos verlustfrei und seitenverhältnisgetreu in ihr
+Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
+
 ## 3. Layout-Konfigurator
 
 Öffnen über **„Layout-Konfigurator …“** im Hauptfenster.
@@ -68,6 +90,37 @@ Layouts können einzeln exportiert/importiert werden
 - **Änderungen werden automatisch gespeichert** (in der Profil-JSON).
 - **Kartenfläche und Rundung**: Farbe der Karte (Hintergrund) und Eck-Rundung
   lassen sich direkt über „Kartenfläche“ und „Rundung“ einstellen.
+
+### Kreuze / Kästchen (Berechtigungen)
+
+Auf der Rückseite zeigt das Element **„Kreuz (Berechtigung)“** ein Kästchen –
+gesetzt erscheint eine Marke (Standard: **Kreuz**, wahlweise auch „Haken“ oder
+„Punkt“). Damit werden Berechtigungen wie auf der VLEXX-Rückseite abgehakt:
+**passend zu den Berechtigungen der jeweiligen Person** aus der
+Mitarbeiter.xlsx, pro Person also unterschiedlich.
+
+Der Zustand wird pro Element konfiguriert (Eigenschaften im Konfigurator):
+
+| Eigenschaft | Bedeutung |
+|---|---|
+| **Feld** | Datenquelle: `extras.<Spaltenname>` (z. B. eine 0/1-Spalte) – gesetzt bei 1/wahr/x/ja; oder `flex_items`, `kuerzel`, `kuerzel_klartext` – gesetzt, wenn der **Schlüssel** in der Liste der Person steht. **Leer** = statisches Kästchen. |
+| **Schlüssel** | Bei Listenfeldern der gesuchte Eintrag (Standard: der Text des Elements). Als Ersatz wird gleichnamig eine Extras-Spalte geprüft. |
+| **Standard** | Nur bei leerem Feld: Kästchen dauerhaft gesetzt. |
+| **Marke** | `kreuz`, `haken` oder `punkt`. |
+| Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
+
+Das Beispiel `examples/layout_vlexx.json` hat links neben jeder Berechtigung
+ein Kästchen, gebunden an `flex_items` mit dem jeweiligen Schlüssel. Wer eine
+feste Excel-Spalte binden möchte, nimmt `extras.<Spaltenname>` – die
+Spaltennamen der zuletzt gewählten Mitarbeiter.xlsx werden im Auswahlfeld
+direkt angeboten.
+
+### Zeilenumbruch
+
+Mehrzeilige Texte und Feldwerte werden automatisch in ihre Box eingepasst –
+bei Bedarf mit kleinerer Schrift. Umgebrochene Zeilen laufen **nie** in
+Nachbarelemente: Ein langer Tätigkeitswert endet über der Zeile
+„Personal-Nr.“, statt sie zu übermalen.
 
 ### Foto-Fenster
 
@@ -261,3 +314,9 @@ sich direkt darunter **manuell nachkorrigieren**:
   Beenden gespeichert und beim nächsten Start wiederhergestellt.
 - **Tooltips**: kurze Hinfahren mit der Maus über Schaltflächen zeigt
   eine kurze Beschreibung.
+
+## 13. Fehlerbehebung
+
+Typische Probleme und Lösungen – vom SmartScreen-Hinweis beim ersten Start
+über Schreibrechte im Ausgabeordner bis zur Fotozuordnung – stehen im
+eigenen Kapitel [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

@@ -31,6 +31,9 @@ jobs:
       - name: Mypy (Typen)
         run: mypy
 
+      - name: Kontrastprüfung (WCAG AA)
+        run: python build/check_contrast.py
+
   test:
     name: Tests (${{ matrix.os }})
     strategy:
@@ -66,4 +69,39 @@ jobs:
         with:
           name: coverage-${{ matrix.os }}
           path: coverage.xml
+          if-no-files-found: ignore
+
+  gui-smoke:
+    name: GUI-Smoke (Linux/Xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: X11/Tk installieren
+        run: sudo apt-get update && sudo apt-get install -y xvfb tk
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: GUI-Smoke unter Xvfb (alle Fenster, hell+dunkel+150 %)
+        run: xvfb-run -a --server-args="-screen 0 1280x900x24" python -m dienstausweis --gui-smoke
+        env:
+          PYTHONPATH: src
+
+      - name: Screenshots sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-linux
+          path: |
+            gui_smoke*.png
+            smoke_*.png
           if-no-files-found: ignore

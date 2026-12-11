@@ -3,6 +3,94 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.6.0] – 2026-12-07
+
+### Neu
+- **Berechtigungs-Kreuze (Rückseite)**: neues Layout-Element **„Kreuz
+  (Berechtigung)“** – ein Kästchen, das je Person passend zu ihren
+  Berechtigungen gesetzt erscheint (Marke: **Kreuz**/Haken/Punkt). Binding:
+  `extras.<Spaltenname>` (0/1-Spalte: gesetzt bei 1/wahr/x/ja) oder
+  `flex_items`/`kuerzel`-Mitgliedschaft per **Schlüssel**; statisch über
+  „Standard gesetzt“. Rahmen/Füllfarbe/-stärke/Rundung konfigurierbar.
+- Konfigurator: neue Eigenschaften „Schlüssel“, „Marke“, „Standard gesetzt“;
+  Beispielperson zeigt die Kreuze in der Vorschau.
+- `examples/layout_vlexx.json`: sechs Berechtigungs-Kästchen links neben den
+  Texten, gebunden an die Berechtigungen der Person.
+
+### Behoben
+- **Zeilenumbruch**: mehrzeilige Texte und Feldwerte werden automatisch in
+  ihre Box eingepasst (Schrift bei Bedarf kleiner) und beschnitten –
+  umgebrochene Zeilen laufen nicht mehr in Nachbarelemente (z. B. überlappte
+  „Erlösmanagement“ die Zeile „Personal-Nr.“).
+
+### Dokumentation
+- Benutzerhandbuch: Abschnitte „Kreuze / Kästchen (Berechtigungen)“ und
+  „Zeilenumbruch“; TECHNIK-Elementtypenliste aktualisiert.
+- Self-Test: neue Prüfung „Kreuz/Berechtigung und Zeilenumbruch“ – **25/25**.
+
+## [1.5.0] – 2026-12-07
+
+### Neu
+- **Eigene Logos je Profil** („VLEXX bekommt sein Logo, die Länderbahn ihres“):
+  In **Einstellungen → Logo** wählt man pro Profil eine Logo-Datei (PNG/JPG/BMP/TIFF,
+  transparente PNGs möglich) – mit Vorschau, Auswählen und Entfernen. Das Logo wird
+  als PNG im Datenverzeichnis gespeichert und beim Exportieren/Duplizieren/Löschen
+  des Profils mitgeführt.
+- **Zwei Anzeige-Wege im Layout**: das neue Element **„Logo (Profil)“** (Palette
+  „Bild & Form“ im Konfigurator) oder ein normales **Bild-Element mit der Quelle
+  „Profil-Logo“**. Beide zeigen automatisch das Logo des aktiven Profils – beim
+  Profilwechsel wechselt das Logo mit. Einpass-Logik wie bei Bildern
+  (seitenverhältnisgetreu, kein Verzerren).
+- **Beispieldaten**: `examples/layout_vlexx.json` (VLEXX-Layout mit Logo-Platzhalter
+  oben rechts) und `examples/logos` mit zwei neutralen Platzhalter-Logos.
+
+### Dokumentation
+- Benutzerhandbuch: Abschnitt „Logos (pro Profil)“; README-Übersicht ergänzt.
+- Self-Test: neue Prüfung „Profil-Logo (eigenes Logo je Profil)“ – jetzt **24/24**.
+
+## [1.4.0] – 2026-12-07
+
+Vollversion: Darstellung, Barrierefreiheit, Konfigurator-Komfort und
+geprüfte Qualität – ohne Änderung an Formaten und Ausgabequalität.
+
+### Neu
+
+- **Kontrast nach WCAG AA**: Alle Textfarb-Paare beider Farbschemata werden
+  automatisch geprüft (`build/check_contrast.py`, auch in der CI); neun
+  Verstöße wurden behoben (u. a. waren Titel im Dunkelmodus kaum lesbar).
+  Neue einzeln konfigurierbare Farben: „Titeltext“ und „Akzent (Text/Links)“.
+- **Windows-Hochkontrastmodus**: Im Hochkontrast verwendet die Oberfläche
+  ausschließlich Windows-Systemfarben und bleibt in jedem gewählten Schema
+  lesbar.
+- **Undo/Redo im Layout-Konfigurator** (Strg+Z, Strg+Y, 50 Schritte) für
+  alle Änderungen inklusive Ziehen per Maus.
+- **Raster & Einrasten im Konfigurator**: optionales 5-mm-Raster in der
+  Vorschau, Elemente rasten beim Ziehen auf 1 mm ein.
+- **Versionsfeld in Profil-/Layout-JSONs** (`schema_version`) mit
+  Migrationsstelle für künftige Formate; alte Dateien laden unverändert.
+
+### Verbessert
+
+- **Kontrast und Lesbarkeit**: Erfolgsgrün, Gefahrenrot und Akzentblau sind
+  auf allen Flächen kontraststark; Titel, Statuszeile und Schaltflächen
+  folgen dem Farbschema (auch Tooltips, Combobox-Auswahlliste,
+  deaktivierte Zustände, Fokusring).
+- **Statusübersicht**: Zebrastreifen im Dunkelmodus korrekt, die Auswahl
+  ist immer sichtbar.
+- **Kleine Bildschirme**: Fenstergrößen passen sich an (auch 1366×768
+  vollständig bedienbar), Mindestgrößen gesenkt.
+- **Gleiche Namen**: Zwei Personen mit identischem Namen erhalten jetzt
+  verschiedene Fotos (vorher blieb eine Person ohne Foto) – gefunden durch
+  einen neuen Test.
+- **GUI-Smoke**: prüft alle Fenster in Hell UND Dunkel sowie simuliert bei
+  150 % Skalierung; zusätzlich Linux-GUI-Smoke unter Xvfb in der CI.
+
+### Dokumentation
+
+- **Troubleshooting** (SmartScreen/Defender, Laufzeitfehler, Schreibrechte,
+  Fotozuordnung) und **Release-Check** (Prüfbericht mit offenen Punkten
+  und Checkliste für manuelle Windows-Tests).
+
 ## [1.3.0] – 2026-12-07
 
 Qualitätsoffensive: Bedienung, Robustheit, Performance, Tests und Doku –

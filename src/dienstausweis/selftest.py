@@ -503,6 +503,75 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     check("Ausweis bauen (Vorder- und Rückseite)", t_render)
 
+    # ---- Profil-Logo (eigenes Logo je Profil) ------------------------
+    def t_logo():
+        from PIL import Image as PILImage
+
+        from .models import LayoutElement
+        from .profiles_io import clear_profile_logo, load_profile_logo, set_profile_logo
+
+        profile = create_default_profile("Logo")
+        lay = profile.active_layout()
+        lay.front_elements.append(LayoutElement(
+            type="logo", x_mm=55, y_mm=3, w_mm=25, h_mm=8))
+        logo_datei = workdir / "logo_test.png"
+        PILImage.new("RGB", (240, 80), (200, 30, 30)).save(logo_datei)
+        set_profile_logo(profile, logo_datei)
+        if load_profile_logo(profile) is None:
+            raise AssertionError("Profil-Logo wurde nicht gespeichert")
+        front = render_side(lay, "front", None, None, dpi=150, logo=load_profile_logo(profile))
+        # Logo-Region (oben rechts) muss die Logofarbe zeigen
+        region = front.crop((int(front.width * 0.60), 0, int(front.width * 0.95),
+                             int(front.height * 0.20))).convert("RGB")
+        daten: list = list(region.getdata())
+        rot = sum(1 for pxl in daten if pxl[0] > 150 and pxl[1] < 100)
+        if rot < 50:
+            raise AssertionError("Logo-Region ohne Logo – Profil-Logo nicht gerendert")
+        clear_profile_logo(profile)
+        return "Profil-Logo gesetzt, gerendert und entfernt"
+
+    check("Profil-Logo (eigenes Logo je Profil)", t_logo)
+
+    # ---- Kreuz/Berechtigung + Zeilenumbruch ---------------------------
+    def t_kreuz():
+        from PIL import Image
+
+        from .models import LayoutElement
+
+        # Kreuz folgt der 0/1-Berechtigung aus der Excel
+        profile = create_default_profile("Kreuz")
+        lay = profile.active_layout()
+        lay.back_elements.append(LayoutElement(
+            type="kreuz", x_mm=10, y_mm=10, w_mm=3, h_mm=3,
+            field="extras.Berechtigung", border_color="#333333"))
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
+        person = sheet.persons[0]
+        person.extras["Berechtigung"] = "1"
+        an = render_side(lay, "back", person, None, dpi=150)
+        person.extras["Berechtigung"] = "0"
+        aus = render_side(lay, "back", person, None, dpi=150)
+        if an.tobytes() == aus.tobytes():
+            raise AssertionError("Kreuz folgt nicht der Berechtigung (0/1)")
+
+        # Zeilenumbruch: langer Wert bleibt in seiner Box
+        lay2 = create_default_profile("Umbruch").active_layout()
+        lay2.front_elements.clear()
+        lay2.front_elements.append(LayoutElement(
+            type="field", x_mm=5, y_mm=5, w_mm=40, h_mm=5,
+            field="extras.Tätigkeit"))
+        person.extras["Tätigkeit"] = "Sachbaerbeiterin Erlösmanagement"
+        img = render_side(lay2, "front", person, None, dpi=150)
+        faktor = 150 / 25.4
+        region = img.convert("L").crop((
+            int(5 * faktor), int(10.2 * faktor),
+            int(45 * faktor), int(12 * faktor)))
+        weiss = Image.new("L", region.size, 255)
+        if region.tobytes() != weiss.tobytes():
+            raise AssertionError("Umgrochener Text läuft über sein Element hinaus")
+        return "Kreuz folgt 0/1, Umbruch bleibt in der Box"
+
+    check("Kreuz/Berechtigung und Zeilenumbruch", t_kreuz)
+
     # ---- Kompletter Lauf + PDFs -------------------------------------
     out_dir = workdir / "output"
     settings.output.update({
