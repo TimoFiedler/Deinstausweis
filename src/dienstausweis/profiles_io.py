@@ -195,6 +195,7 @@ def list_profiles() -> list[Profile]:
 
 
 def delete_profile(profile: Profile) -> None:
+    clear_profile_logo(profile)   # Logodatei mit entfernen
     try:
         profile_path(profile.id).unlink(missing_ok=True)
     except OSError:
@@ -211,7 +212,12 @@ def duplicate_profile(profile: Profile) -> Profile:
         lay["id"] = f"layout-{uuid.uuid4().hex[:6]}"
         if data.get("active_layout_id") == old:
             data["active_layout_id"] = lay["id"]
+    logo_quelle = logo_path(profile)
     new = Profile.from_dict(data)
+    if logo_quelle is not None:
+        set_profile_logo(new, logo_quelle)   # eigene Logodatei für die Kopie
+    else:
+        new.logo = ""
     save_profile(new)
     return new
 
@@ -222,6 +228,7 @@ def export_profile(profile: Profile, path: Path) -> None:
 
 def import_profile(path: Path) -> Profile:
     profile = load_profile(path)
+    logo_quelle = logo_path(profile)   # vor der ID-Änderung auflösen
     # Neue IDs vergeben, damit Importe nichts überschreiben
     profile.id = f"profile-{uuid.uuid4().hex[:6]}"
     for lay in profile.layouts:
@@ -229,6 +236,10 @@ def import_profile(path: Path) -> Profile:
         lay.id = f"layout-{uuid.uuid4().hex[:6]}"
         if profile.active_layout_id == old:
             profile.active_layout_id = lay.id
+    if logo_quelle is not None:
+        set_profile_logo(profile, logo_quelle)   # Logo mit übernehmen
+    else:
+        profile.logo = ""
     save_profile(profile)
     return profile
 

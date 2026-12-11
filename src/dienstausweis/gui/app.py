@@ -822,7 +822,8 @@ class MainWindow:
     def _open_settings(self) -> None:
         from .dialogs import SettingsDialog
 
-        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme)
+        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme,
+                       profiles=self.profiles)
 
     def _open_configurator(self) -> None:
         from .configurator import LayoutConfigurator
@@ -1039,7 +1040,13 @@ def gui_smoke() -> int:
         root.update()
         cfg.close()
 
-        dlg = SettingsDialog(root, settings)
+        dlg = SettingsDialog(root, settings, profiles=win.profiles)
+        root.update()
+        # Logo-Reiter bedienen (Liste + Vorschau)
+        erste = dlg.logo_tree.get_children()
+        if erste:
+            dlg.logo_tree.selection_set(erste[0])
+            dlg._logo_anzeigen()
         root.update()
         dlg.close()
 
@@ -1106,7 +1113,7 @@ def gui_smoke() -> int:
             pass
         _schnapp("main_dark")
         for bau, name in ((lambda: LayoutConfigurator(root, win.profiles[0], settings), "config_dark"),
-                          (lambda: SettingsDialog(root, settings), "settings_dark"),
+                          (lambda: SettingsDialog(root, settings, profiles=win.profiles), "settings_dark"),
                           (lambda: SelfTestDialog(root, autorun=False), "selftest_dark")):
             fenster = bau()
             root.update()

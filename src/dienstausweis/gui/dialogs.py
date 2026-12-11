@@ -11,17 +11,20 @@ from tkinter import filedialog, messagebox, ttk
 from .common import ColorButton
 from .theme import PRESETS, resolve_ui
 
-SETTINGS_TABS = ("Allgemein", "Oberfläche", "Spaltenzuordnung", "FLEX 0/1",
+SETTINGS_TABS = ("Allgemein", "Oberfläche", "Logo", "Spaltenzuordnung", "FLEX 0/1",
                  "Abkürzungen", "Ausgabe", "Log")
 
 
 class SettingsDialog(tk.Toplevel):
     """Alle Anwendungseinstellungen – Änderungen werden automatisch gespeichert."""
 
-    def __init__(self, master, settings, on_theme_change=None):
+    def __init__(self, master, settings, on_theme_change=None, profiles=None):
         super().__init__(master)
         self.settings = settings
         self._theme_cb = on_theme_change
+        self._profiles = list(profiles or [])
+        self._logo_ref = None
+        self._logo_cb = None
         self.title("Einstellungen")
         from .dpi import fit_window
 
@@ -33,6 +36,7 @@ class SettingsDialog(tk.Toplevel):
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
         self._build_general()
         self._build_appearance()
+        self._build_logo()
         self._build_columns()
         self._build_mapping("flex")
         self._build_mapping("abbr")
@@ -78,6 +82,123 @@ class SettingsDialog(tk.Toplevel):
         ttk.Label(row, text="Rückseite LÄNDERBAHN:", width=28).pack(side="left")
         ttk.Checkbutton(row, text="Abkürzungen als Klartext anzeigen",
                         variable=self.resolve_var).pack(side="left")
+
+    # --- Logo (pro Profil) ---------------------------------------------
+    def _build_logo(self) -> None:
+        frame = ttk.Frame(self.notebook)
+        self.notebook.add(frame, text="  Logo  ")
+
+        ttk.Label(frame, text="Jedes Profil kann ein eigenes Logo tragen (z. B. VLEXX, "
+                              "LÄNDERBAHN). Auf der Karte erscheint es über ein Element "
+                              "des Typs „Logo (Profil)“ im Layout-Konfigurator "
+                              "(Hinzufügen → Logo (Profil)). Die Bilddatei wird ins "
+                              "Datenverzeichnis kopiert und reist mit der Anwendung.",
+                  wraplength=680).pack(anchor="w", padx=10, pady=(10, 4))
+
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True, padx=10, pady=4)
+
+        links = ttk.Frame(body)
+        links.pack(side="left", fill="both", expand=True)
+        self.logo_tree = ttk.Treeview(links, columns=("status",), show="tree headings",
+                                      height=8, selectmode="browse")
+        self.logo_tree.heading("#0", text="Profil")
+        self.logo_tree.heading("status", text="Logo")
+        self.logo_tree.column("#0", width=200)
+        self.logo_tree.column("status", width=90, anchor="center")
+        self.logo_tree.pack(fill="both", expand=True)
+        self.logo_tree.bind("<<TreeviewSelect>>", lambda e: self._logo_anzeigen())
+
+        rechts = ttk.Frame(body)
+        rechts.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        self.logo_preview = ttk.Label(rechts, anchor="center",
+                                      text="(Profil auswählen)", relief="solid")
+        self.logo_preview.pack(fill="both", expand=True, pady=(0, 6))
+        btns = ttk.Frame(rechts)
+        btns.pack(fill="x")
+        ttk.Button(btns, text="Logo wählen …",
+                   command=self._logo_waehlen).pack(side="left")
+        ttk.Button(btns, text="Logo entfernen",
+                   command=self._logo_entfernen).pack(side="left", padx=6)
+        self.logo_info = ttk.Label(rechts, text="", wraplength=320)
+        self.logo_info.pack(fill="x", pady=(6, 0))
+
+        self._logo_liste_fuellen()
+
+    def _logo_profile(self):
+        sel = self.logo_tree.selection()
+        if not sel:
+            return None
+        index = self.logo_tree.index(sel[0])
+        if index < len(self._profiles):
+            return self._profiles[index]
+        return None
+
+    def _logo_liste_fuellen(self) -> None:
+        self.logo_tree.delete(*self.logo_tree.get_children())
+        for prof in self._profiles:
+            from ..profiles_io import logo_path
+
+            status = "gesetzt" if logo_path(prof) else "–"
+            self.logo_tree.insert("", "end", text=prof.name, values=(status,))
+        self._logo_anzeigen()
+
+    def _logo_anzeigen(self) -> None:
+        from PIL import ImageTk
+
+        from ..profiles_io import load_profile_logo
+        from .preview import fit_image
+
+        self._logo_ref = None
+        prof = self._logo_profile()
+        if prof is None:
+            self.logo_preview.configure(image="", text="(Profil auswählen)")
+            self.logo_info.configure(text="")
+            return
+        bild = load_profile_logo(prof)
+        if bild is None:
+            self.logo_preview.configure(image="", text="(kein Logo gesetzt)")
+            self.logo_info.configure(text="")
+            return
+        klein = fit_image(bild.convert("RGB"), 300, 120)
+        self._logo_ref = ImageTk.PhotoImage(klein)
+        self.logo_preview.configure(image=self._logo_ref, text="")
+        self.logo_info.configure(text=f"Datei: {prof.logo}")
+
+    def _logo_waehlen(self) -> None:
+        from ..profiles_io import save_profile, set_profile_logo
+
+        prof = self._logo_profile()
+        if prof is None:
+            messagebox.showinfo("Einstellungen",
+                                "Bitte zuerst ein Profil in der Liste auswählen.")
+            return
+        pfad = filedialog.askopenfilename(
+            parent=self, title="Logo wählen",
+            filetypes=[("Bilddateien", "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"),
+                       ("Alle Dateien", "*.*")])
+        if not pfad:
+            return
+        try:
+            set_profile_logo(prof, pfad)
+            save_profile(prof)
+        except Exception as exc:
+            messagebox.showerror(
+                "Einstellungen",
+                f"Das Logo konnte nicht übernommen werden:\n{exc}\n\n"
+                "Bitte eine gültige Bilddatei auswählen.")
+            return
+        self._logo_liste_fuellen()
+
+    def _logo_entfernen(self) -> None:
+        from ..profiles_io import clear_profile_logo, save_profile
+
+        prof = self._logo_profile()
+        if prof is None:
+            return
+        clear_profile_logo(prof)
+        save_profile(prof)
+        self._logo_liste_fuellen()
 
     # --- Oberfläche (Farbschema) ---------------------------------------
     def _build_appearance(self) -> None:
