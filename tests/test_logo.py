@@ -65,16 +65,19 @@ class TestLogoRendering:
 
     def test_logo_element_wird_gezeichnet(self):
         lay = self._layout_mit_logo("logo")
+        assert lay.front_elements[0].type == "logo"   # Typ bleibt erhalten
         logo = Image.new("RGBA", (300, 100), (220, 30, 30, 255))
         img = render_side(lay, "front", None, None, dpi=72, logo=logo)
-        assert img.getpixel((60, 30))[0] > 180   # Logo-Rot sichtbar
+        p = img.getpixel((60, 30))
+        assert p[0] > 150 and p[1] < 100 and p[2] < 100   # Logo-Rot sichtbar
         assert img.getpixel((200, 120)) == (255, 255, 255)   # außerhalb weiß
 
     def test_profil_logo_quelle_bei_bildelement(self):
         lay = self._layout_mit_logo("image", src="profil-logo")
-        logo = Image.new("RGBA", (300, 100), (30, 120, 220, 255))
+        logo = Image.new("RGBA", (300, 100), (20, 40, 210, 255))
         img = render_side(lay, "front", None, None, dpi=72, logo=logo)
-        assert img.getpixel((60, 40))[2] > 180   # Logo-Blau sichtbar
+        p = img.getpixel((60, 40))
+        assert p[2] > 150 and p[0] < 100 and p[1] < 100   # Logo-Blau sichtbar
 
     def test_ohne_logo_kein_crash(self):
         lay = self._layout_mit_logo("logo")
