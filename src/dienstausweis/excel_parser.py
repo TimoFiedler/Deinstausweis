@@ -77,6 +77,22 @@ def _suche_extras(extras: dict, spalte: str) -> str:
     return ""
 
 
+def wert_ist_gesetzt(wert, eintrag: dict) -> bool:
+    """Entscheidet, ob ein Zellwert die Berechtigung „gesetzt“ bedeutet.
+
+    Vorrang: „nicht_gesetzt“-Liste, dann die „gesetzt“-Liste (beide
+    kommagetrennt), sonst die Standard-Wertemenge (1/wahr/x/ja …).
+    """
+    text = ("" if wert is None else str(wert)).strip().casefold()
+    nicht = _split_werte(eintrag.get("nicht_gesetzt", ""))
+    if text and text in nicht:
+        return False
+    gesetzt = _split_werte(eintrag.get("gesetzt", ""))
+    if gesetzt:
+        return text in gesetzt
+    return _is_truthy(text)
+
+
 def wende_berechtigungen_an(person: Person, mapping) -> None:
     """Wendet die Zuordnungstabelle 'Berechtigungen' auf eine Person an.
 
@@ -98,19 +114,80 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
         spalte = str(eintrag.get("spalte", "") or "").strip()
         if not name or not spalte:
             continue
-        wert = _suche_extras(person.extras, spalte).strip().casefold()
-        gesetzt = _split_werte(eintrag.get("gesetzt", ""))
-        nicht = _split_werte(eintrag.get("nicht_gesetzt", ""))
-        if wert and wert in nicht:
-            ist_gesetzt = False
-        elif gesetzt:
-            ist_gesetzt = wert in gesetzt
-        else:
-            ist_gesetzt = _is_truthy(wert)
+        wert = _suche_extras(person.extras, spalte)
+        ist_gesetzt = wert_ist_gesetzt(wert, eintrag)
         if ist_gesetzt and name not in person.flex_items:
             person.flex_items.append(name)
         if name not in person.extras:
             person.extras[name] = "1" if ist_gesetzt else "0"
+
+
+def spalte_index(kopf, name: str) -> int | None:
+    """Spaltenindex in der Kopfzeile – Schreibweise tolerant (wie der Parser)."""
+    name = (name or "").strip()
+    if not name:
+        return None
+    kopf = [str(k) for k in kopf]
+    for i, k in enumerate(kopf):
+        if k.strip() == name:
+            return i
+    ziel = name.casefold()
+    for i, k in enumerate(kopf):
+        if k.strip().casefold() == ziel:
+            return i
+    ziel_norm = norm_key(name)
+    if ziel_norm:
+        for i, k in enumerate(kopf):
+            if norm_key(k) == ziel_norm:
+                return i
+    return None
+
+
+def spaltenwerte(zeilen, idx: int) -> list[tuple[str, int]]:
+    """Vorkommende Werte einer Spalte: (Wert, Anzahl), häufigste zuerst."""
+    zaehler: dict[str, int] = {}
+    for reihe in zeilen:
+        if 0 <= idx < len(reihe):
+            wert = str(reihe[idx] or "").strip()
+            zaehler[wert] = zaehler.get(wert, 0) + 1
+    return sorted(zaehler.items(), key=lambda kv: (-kv[1], kv[0].casefold()))
+
+
+def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
+    """Excel-Datei für die Live-Vorschau: [(Blattname, Kopf, Zeilen), …].
+
+    Die Kopfzeile wird wie im Parser gesucht (erste Zeile mit erkannten
+    Feldern), die Zellen als Text geliefert. ``max_zeilen`` begrenzt die
+    Anzeige je Blatt.
+    """
+    path = Path(pfad)
+    if not path.is_file():
+        raise FileNotFoundError(f"Mitarbeiter-Datei nicht gefunden: {path}")
+    synonyms = {
+        "nachname": ["nachname", "name", "familienname"],
+        "vorname": ["vorname", "firstname"],
+        "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung", "einsatzort"],
+        "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
+    }
+    wb = load_workbook(str(path), data_only=True, read_only=True)
+    blaetter: list[tuple[str, list[str], list[list[str]]]] = []
+    try:
+        for ws in wb.worksheets:
+            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
+            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            if not rows:
+                continue
+            header_idx, best = 0, 0
+            for i, row in enumerate(rows[:5]):
+                hits = len(_match_columns([_cell_str(c) for c in row], synonyms))
+                if hits > best:
+                    best, header_idx = hits, i
+            kopf = [_cell_str(c) for c in rows[header_idx]]
+            zeilen = [[_cell_str(c) for c in r] for r in rows[header_idx + 1:]]
+            blaetter.append((ws.title, kopf, zeilen[:max_zeilen]))
+    finally:
+        wb.close()
+    return blaetter
 
 
 def _row_value(row: tuple, cols: dict[str, int], key: str) -> str:
