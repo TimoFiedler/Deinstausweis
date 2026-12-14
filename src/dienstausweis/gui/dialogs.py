@@ -54,7 +54,6 @@ class SettingsDialog(tk.Toplevel):
         self._build_berechtigungen()
         self._build_output()
         self._build_log()
-        self._zeige_seite(SETTINGS_TABS[0])
 
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", padx=8, pady=8)
@@ -64,6 +63,7 @@ class SettingsDialog(tk.Toplevel):
             buttons, text="Änderungen werden beim Schließen automatisch gespeichert.")
         self._hinweis_label.pack(side="left", padx=12)
         ttk.Button(buttons, text="Schließen", command=self.close).pack(side="right")
+        self._zeige_seite(SETTINGS_TABS[0])
         self._menu_farben()
 
     # --- Seitenmenü -----------------------------------------------------
@@ -132,7 +132,8 @@ class SettingsDialog(tk.Toplevel):
                             foreground=ui.get("text", "#1E293B"))
         self._menu.configure(background=ui.get("background", "#F3F6FB"))
         self._trennlinie.configure(background=ui.get("border", "#E2E8F0"))
-        self._hinweis_label.configure(foreground=ui.get("muted", "#5C6B80"))
+        if hasattr(self, "_hinweis_label"):
+            self._hinweis_label.configure(foreground=ui.get("muted", "#5C6B80"))
 
     # --- Allgemein (inkl. Oberfläche) -----------------------------------
     def _build_general(self) -> None:
