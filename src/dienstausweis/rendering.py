@@ -216,7 +216,10 @@ def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int,
 
 def _is_wahrwert(value: str) -> bool:
     """Werte, die als 'gesetzt' gelten (1, wahr, x, ja …)."""
-    return value.strip().casefold() in {"1", "wahr", "true", "x", "ja", "yes", "✓", "☑"}
+    return value.strip().casefold() in {
+        "1", "1.0", "true", "wahr", "x", "ja", "j", "+", "yes", "on",
+        "✓", "☑", "gekreuzt", "gesetzt",
+    }
 
 
 LISTEN_FELDER = ("flex_items", "kuerzel", "kuerzel_klartext")

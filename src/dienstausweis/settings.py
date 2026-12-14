@@ -87,6 +87,10 @@ DEFAULTS: dict[str, Any] = {
     "column_synonyms": DEFAULT_COLUMN_SYNONYMS,
     "flex_labels": DEFAULT_FLEX_LABELS,
     "abbr_labels": DEFAULT_ABBR_LABELS,
+    # Zuordnungstabelle Berechtigungen: pro Berechtigung festlegen, aus
+    # welcher Excel-Spalte sie gelesen wird und welche Werte 'gesetzt'/
+    # 'nicht gesetzt' bedeuten (Reiter "Berechtigungen" in den Einstellungen)
+    "berechtigungen": [],
     "output": DEFAULT_OUTPUT,
     # Farbschema der Oberfläche (hell/dunkel/individuell, alles einzeln änderbar)
     "ui": {
@@ -181,6 +185,11 @@ class AppSettings:
     @property
     def abbr_labels(self) -> dict[str, str]:
         return self.data.setdefault("abbr_labels", copy.deepcopy(DEFAULT_ABBR_LABELS))
+
+    @property
+    def berechtigungen(self) -> list:
+        """Zuordnungstabelle: [{'name', 'spalte', 'gesetzt', 'nicht_gesetzt'}]."""
+        return self.data.setdefault("berechtigungen", [])
 
     @property
     def ui(self) -> dict:

@@ -23,8 +23,9 @@ from .models import Person
 _SPLIT_RE = re.compile(r"[;,\s/+|&]+")
 
 # Werte, die in FLEX-Spalten vorkommen können
-_FALSY = {"", "0", "0.0", "false", "falsch", "nein", "n", "-"}
-_TRUTHY = {"1", "1.0", "true", "wahr", "ja", "j", "x", "+"}
+_FALSY = {"", "0", "0.0", "false", "falsch", "nein", "n", "-", "off", "nicht gesetzt"}
+_TRUTHY = {"1", "1.0", "true", "wahr", "ja", "j", "x", "+", "yes", "on",
+           "✓", "☑", "gekreuzt", "gesetzt"}
 
 
 def norm_key(value) -> str:
@@ -53,6 +54,63 @@ def _is_truthy(value) -> bool:
 def _is_boolish(value) -> bool:
     v = _cell_str(value).lower()
     return v in _TRUTHY or v in _FALSY
+
+
+def _split_werte(text) -> set[str]:
+    """Kommagetrennte Wertelisten ('1, x, ja') in normalisierte Mengen."""
+    return {w.strip().casefold() for w in _SPLIT_RE.split(str(text or "")) if w.strip()}
+
+
+def _suche_extras(extras: dict, spalte: str) -> str:
+    """Extras-Wert zur Spalte – Groß/Kleinschreibung egal, dann normalisiert."""
+    if spalte in extras:
+        return str(extras[spalte])
+    ziel = spalte.strip().casefold()
+    for key, wert in extras.items():
+        if str(key).strip().casefold() == ziel:
+            return str(wert)
+    ziel_norm = norm_key(spalte)
+    if ziel_norm:
+        for key, wert in extras.items():
+            if norm_key(key) == ziel_norm:
+                return str(wert)
+    return ""
+
+
+def wende_berechtigungen_an(person: Person, mapping) -> None:
+    """Wendet die Zuordnungstabelle 'Berechtigungen' auf eine Person an.
+
+    Pro Eintrag {'name', 'spalte', 'gesetzt', 'nicht_gesetzt'} entscheidet
+    der Wert der genannten Excel-Spalte, ob die Berechtigung gesetzt ist:
+    - 'nicht_gesetzt'-Werte schließen aus (höchste Priorität),
+    - sonst gilt 'gesetzt' (kommagetrennte Werteliste; leer = Standard
+      1/wahr/x/ja …),
+    - ist die Spalte leer/fehlend, gilt die Berechtigung als nicht gesetzt.
+
+    Gesetzte Berechtigungen landen unter ihrem Namen in ``person.flex_items``
+    (der Liste, die die Kreuz-Elemente per Feld 'flex_items' auswerten).
+    Zusätzlich wird ``extras[<name>`` auf '1'/'0' gesetzt, sofern der Name
+    nicht selbst eine vorhandene Spalte ist – damit funktioniert auch die
+    direkte Bindung ``extras.<Name>``.
+    """
+    for eintrag in mapping or []:
+        name = str(eintrag.get("name", "") or "").strip()
+        spalte = str(eintrag.get("spalte", "") or "").strip()
+        if not name or not spalte:
+            continue
+        wert = _suche_extras(person.extras, spalte).strip().casefold()
+        gesetzt = _split_werte(eintrag.get("gesetzt", ""))
+        nicht = _split_werte(eintrag.get("nicht_gesetzt", ""))
+        if wert and wert in nicht:
+            ist_gesetzt = False
+        elif gesetzt:
+            ist_gesetzt = wert in gesetzt
+        else:
+            ist_gesetzt = _is_truthy(wert)
+        if ist_gesetzt and name not in person.flex_items:
+            person.flex_items.append(name)
+        if name not in person.extras:
+            person.extras[name] = "1" if ist_gesetzt else "0"
 
 
 def _row_value(row: tuple, cols: dict[str, int], key: str) -> str:
@@ -166,6 +224,7 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
     )
     flex_labels = settings.flex_labels if settings is not None else {}
     abbr_labels = settings.abbr_labels if settings is not None else {}
+    zuordnung = list(getattr(settings, "berechtigungen", []) or []) if settings is not None else []
 
     wb = load_workbook(str(path), data_only=True, read_only=True)
     result = ParsedWorkbook()
@@ -256,6 +315,10 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                             )
                     # Zusatzspalten immer merken (für benutzerdefinierte Felder)
                     person.extras[header] = cell
+
+                # Berechtigungs-Zuordnungstabelle (Einstellungen) anwenden
+                if zuordnung:
+                    wende_berechtigungen_an(person, zuordnung)
 
                 persons.append(person)
 
