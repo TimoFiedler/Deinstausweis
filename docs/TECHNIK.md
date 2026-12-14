@@ -35,12 +35,13 @@ Deinstausweis/
 │   ├── pdfout.py                 # Seitenraster, PDFs, Duplex, Einzeldateien
 │   ├── status.py                 # Statuszeilen + CSV-Export
 │   ├── pipeline.py               # Orchestrierung eines Laufs
-│   ├── selftest.py               # Testdaten + 25 Prüfungen + Bericht
+│   ├── selftest.py               # Testdaten + 26 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
 │       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
 │       ├── app.py                # Hauptfenster (mit Menüleiste)
 │       ├── configurator.py       # Layout-Konfigurator
+│       ├── guides.py             # Canva-Abstandshilfen (reine Rechenlogik)
 │       └── dialogs.py            # Einstellungen, Self-Test
 └── .github/workflows/build-windows.yml   # Windows-Build + Self-Test der EXE
 ```
@@ -80,7 +81,9 @@ Deinstausweis/
   Karten-Layout (`gui/common.py: Card`, `StatusPill`) und die Design-Tokens in
   `gui/theme.py` (Segoe UI, Marineblau/Akzentblau, heller Hintergrund).
 - **Alle Werte sind konfigurierbar**: Layouts/Profile als JSON, Spaltennamen,
-  0/1- und Abkürzungs-Mappings, Ausgabeoptionen und UI-Farben in `settings.json`.
+  0/1- und Abkürzungs-Mappings, die **Berechtigungs-Zuordnung** (Spalte →
+  Berechtigung, gesetzt/nicht-gesetzt-Werte), Ausgabeoptionen und UI-Farben in
+  `settings.json`.
 
 ## 3. Datenspeicher (portabel, neben der EXE)
 
@@ -198,7 +201,14 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 **Elementtypen**: `text`, `field`, `image`, `logo`, `photo`, `kreuz`, `rect`,
 `ellipse`, `line`. `kreuz` zeigt ein Berechtigungs-Kästchen, dessen Marke
 (X/Haken/Punkt) aus Personendaten (`extras.<Spalte>`, `flex_items`-Mitgliedschaft)
-oder statisch (`extra.checked`) folgt. Zeilenumbruch-Prinzip: Texte werden
+oder statisch (`extra.checked`) folgt. Die **Berechtigungs-Zuordnung**
+(`settings.berechtigungen`, Reiter „Berechtigungen“) wird beim Einlesen per
+`wende_berechtigungen_an` ausgewertet: benannte Spaltenwerte (gesetzt /
+nicht gesetzt) landen unter dem Berechtigungsnamen in `flex_items` bzw.
+`extras`. Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
+(`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
+Referenz – Positionen auf diesen Abständen rasten ein und werden als
+Hilfslinien mit Wert angezeigt. Zeilenumbruch-Prinzip: Texte werden
 umgebrochen, aber nie verkleinert; braucht ein Element mehr Höhe als seine
 Box, rückt alles darunter nach unten (Fluss-Prinzip, Zeile = gleiche
 y-Position, gemeinsamer Versatz).
@@ -265,7 +275,7 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-25 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+26 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
 Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
 Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),

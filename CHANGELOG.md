@@ -3,7 +3,32 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [1.6.1] – 2026-12-07
+## [1.7.0] – 2026-12-14
+
+### Neu
+- **Berechtigungen korrekt aus der Excel gelesen**: Die Wertemenge für
+  „gesetzt“ wurde erweitert (u. a. `yes`, `on`, `✓`, `gekreuzt`, `gesetzt`) –
+  vorher wurden Werte wie „yes“ fälschlich als *nicht gesetzt* gelesen und
+  lieferten falsche Kreuze.
+- **Neuer Einstellungs-Reiter „Berechtigungen“**: Zuordnungstabelle – pro
+  Berechtigung legen Sie fest, aus welcher **Excel-Spalte** sie gelesen wird
+  und welche Zellwerte **gesetzt** bzw. **nicht gesetzt** bedeuten
+  (kommagetrennte Wertelisten, „nicht gesetzt“ hat Vorrang). Die Spalten der
+  zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten. Die Namen der
+  Zuordnung erscheinen wie bisher in `flex_items` – die Kreuz-Elemente
+  (Schlüssel) funktionieren damit ohne Umwege.
+- **Canva-Abstandshilfen im Layout-Editor**: Beim Verschieben rastet ein
+  Element auf die **im Layout vorhandenen Abstände** ein (z. B. wenn zwei
+  Dinge 1 mm auseinanderstehen, wird auf 1 mm eingerastet) und die Abstände
+  werden als **Hilfslinien mit Wert** („1 mm“) angezeigt. Das 1-mm-Raster
+  bleibt als Fallback aktiv.
+
+### Dokumentation
+- Handbuch: Kapitel „Berechtigungen“ überarbeitet (Zuordnungstabelle),
+  Konfigurator-Kapitel um die Abstandshilfen ergänzt.
+- Änderungslog: Veröffentlichungsdatum von 1.6.1 korrigiert (2026-12-14).
+
+## [1.6.1] – 2026-12-14
 
 ### Geändert
 - **Zeilenumbruch nach Vorgabe überarbeitet**: Der Text wird umgebrochen,

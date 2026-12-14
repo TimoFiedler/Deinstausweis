@@ -67,7 +67,11 @@ Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
 Öffnen über **„Layout-Konfigurator …“** im Hauptfenster.
 
 - **Vorschau**: Vorder- und Rückseite werden live gerendert. Elemente lassen sich
-  mit der **Maus verschieben** (Drag & Drop).
+  mit der **Maus verschieben** (Drag & Drop) – Canva-Stil: Beim Verschieben
+  **rasten vorhandene Abstände ein** (z. B. wenn zwei Dinge 1 mm auseinander
+  stehen, rastet das Verschieben auf genau 1 mm ein) und werden als
+  **Abstandshilfen mit Wert** (z. B. „1 mm“) angezeigt. Zusätzlich gilt das
+  1-mm-Raster („Raster & Einrasten“).
 - **Elementliste**: hinzufügen (Text, Feld aus Excel, Bild, Foto-Fenster,
   Rechteck, Ellipse, Linie), duplizieren, entfernen, Reihenfolge ändern
   (↑/↓ = Zeichenreihenfolge/hintereinander).
@@ -99,7 +103,24 @@ gesetzt erscheint eine Marke (Standard: **Kreuz**, wahlweise auch „Haken“ od
 **passend zu den Berechtigungen der jeweiligen Person** aus der
 Mitarbeiter.xlsx, pro Person also unterschiedlich.
 
-Der Zustand wird pro Element konfiguriert (Eigenschaften im Konfigurator):
+**Der wichtigste Schritt passiert in den Einstellungen** – Reiter
+**„Berechtigungen“**. Dort steht die Zuordnungstabelle: Für jede
+Berechtigung legen Sie fest:
+
+| Spalte | Bedeutung |
+|---|---|
+| **Berechtigung** | Name der Berechtigung (z. B. „Presse“) – genau so heißt später der **Schlüssel** des Kreuz-Elements. |
+| **Excel-Spalte** | Die Spalte der Mitarbeiter.xlsx, aus der die Berechtigung gelesen wird. |
+| **Gesetzt-Werte** | Welche Zellwerte „gesetzt“ bedeuten – kommagetrennt, z. B. `1, x, ja`. Leer = Standard (`1/wahr/x/ja/✓ …`). |
+| **Nicht gesetzt-Werte** | Welche Zellwerte „nicht gesetzt“ bedeuten (z. B. `nein, 0`) – diese haben Vorrang. |
+
+Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten
+(Button „Spalten aus Excel“). So funktioniert es auch mit Spalten wie
+„EBO64a“ oder „Notdienst Ril 423“ mit eigenen Wertelisten (z. B. „ja/nein“)
+zuverlässig – ohne dass die Kreuze „geraten“ werden.
+
+Der Zustand wird zusätzlich pro Kreuz-Element konfiguriert (Eigenschaften im
+Konfigurator):
 
 | Eigenschaft | Bedeutung |
 |---|---|
@@ -110,10 +131,12 @@ Der Zustand wird pro Element konfiguriert (Eigenschaften im Konfigurator):
 | Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
 
 Das Beispiel `examples/layout_vlexx.json` hat links neben jeder Berechtigung
-ein Kästchen, gebunden an `flex_items` mit dem jeweiligen Schlüssel. Wer eine
-feste Excel-Spalte binden möchte, nimmt `extras.<Spaltenname>` – die
-Spaltennamen der zuletzt gewählten Mitarbeiter.xlsx werden im Auswahlfeld
-direkt angeboten.
+ein Kästchen, gebunden an `flex_items` mit dem jeweiligen Schlüssel. Wird eine
+Berechtigung über die Zuordnungstabelle (Einstellungen → „Berechtigungen“)
+gelesen, trägt sie genau diesen Namen in `flex_items` ein – das Beispiel
+funktioniert dann ohne weitere Anpassung. Wer eine feste Excel-Spalte binden
+möchte, nimmt `extras.<Spaltenname>` – die Spaltennamen der zuletzt
+gewählten Mitarbeiter.xlsx werden im Auswahlfeld direkt angeboten.
 
 ### Zeilenumbruch
 

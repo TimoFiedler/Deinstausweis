@@ -77,6 +77,48 @@ einem 8-Kern-PC steht aus (siehe offene Punkte).
 - [ ] **Performance auf Mehrkern-PCs**: Trend begründet (cv2 nutzt wenige
   Kerne intern), Messung auf 8+ Kernen fehlt (Sandbox hat 2).
 
+## Nachtrag v1.7.0 (2026-12-14)
+
+**Beauftragt:** Berechtigungen korrekt aus der Excel lesen; neuer
+Einstellungs-Reiter „Berechtigungen“ mit Zuordnungstabelle (Spalte,
+gesetzt-/nicht-gesetzt-Werte); Layout-Editor mit Canva-Abstandshilfen
+(auf vorhandene Abstände einrasten, Abstände anzeigen).
+
+### Durchgeführt
+
+- **Werte-Erkennung gefixt**: „gesetzt“ erkennt jetzt u. a. auch `yes`, `on`,
+  `✓`, `☑`, `gekreuzt`, `gesetzt`; „nicht gesetzt“ zusätzlich `off`,
+  `nicht gesetzt`. Vorher fielen Werte wie „yes“ durch und die Kreuze standen
+  falsch (der eigentliche „wird nicht richtig gelesen“-Defekt).
+- **Zuordnungstabelle** `settings.berechtigungen` mit Property + Reiter in den
+  Einstellungen (Treeview: Berechtigung | Excel-Spalte | Gesetzt-Werte |
+  Nicht gesetzt-Werte, Bearbeitungszeile mit Excel-Spalten-Auswahl aus der
+  zuletzt gewählten Mitarbeiter.xlsx, Hinzufügen/Ändern/Entfernen).
+  `wende_berechtigungen_an` wendet sie beim Einlesen auf beide Blattformate an:
+  Spaltensuche exact → casefold → normalisiert; gesetzte Werte (Vorrang:
+  nicht-gesetzt-Liste) → Name in `flex_items` + `extras[name]`.
+- **Canva-Abstandshilfen** (`gui/guides.py`, reine Logik ohne tkinter):
+  Referenzabstände = Lücken achsen-überlappender Nachbarelemente (0.1 mm);
+  beim Ziehen rastet die Kante auf den nächstgelegenen Referenzabstand
+  (Toleranz 0.7 mm) ein, sonst auf das 1-mm-Raster; Abstände bis 25 mm werden
+  als Linien mit Wert („1 mm“) gezeichnet.
+- **Prüfungen:** 216 automatische Tests (u. a. `tests/test_berechtigungen.py`
+  und `tests/test_guides.py`), ruff und mypy sauber, Self-Test **26/26**,
+  GUI-Smoke mit Screenshot (u. a. neuer Reiter), Sichtprobe mit eigener
+  Spalte („Buchung FCS“) und Wertliste „ja/nein“.
+
+### Offene Punkte
+
+1. **Reale `VLEXX-Mitarbeiter.xlsx` nach wie vor nicht gesehen** (Ausgangs-
+   problem dieser Aufgabe). Die Zuordnungstabelle ist der dafür vorgesehene
+   Mechanismus: Bitte in der echten Datei prüfen, welche Spalten die sechs
+   Berechtigungen führen und welche Zellwerte dort stehen, und die Tabelle
+   in den Einstellungen entsprechend füllen (die Beispiel-Spaltennamen
+   „Berechtigung/EBO64a/…“ sind erfunden). Danach die Kreuze je Person
+   kontrollieren.
+2. Manueller Windows-Sichttest wie bisher (Hochkontrast, DPI 150 %,
+   SmartScreen, Druck mit vielen Umbrüchen, Logo-Dialog).
+
 ## Checkliste für den manuellen Windows-Test (Win 10/11, 100 % + 150 %)
 
 - [ ] Start der EXE, Fenster vollständig sichtbar (auch 1366×768)
