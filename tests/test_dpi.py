@@ -62,3 +62,25 @@ class TestFenstergemerke:
         assert parse_geometry("Müll") is None
         assert parse_geometry("10x10+0+0") is None      # zu klein
         assert parse_geometry("1020x900") is None        # ohne Position
+
+
+class TestKleineBildschirme:
+    def test_1366x768(self):
+        from dienstausweis.gui.dpi import clamp_to_screen
+
+        # Hauptfenster (1020×900) und Konfigurator (1240×760) müssen passen
+        w, h = clamp_to_screen(1366, 768, 1020, 900)
+        assert w <= 1366 - 40 and h <= 768 - 90
+        w, h = clamp_to_screen(1366, 768, 1240, 760)
+        assert w <= 1326 and h <= 678
+
+    def test_grosse_bildschirme_unveraendert(self):
+        from dienstausweis.gui.dpi import clamp_to_screen
+
+        assert clamp_to_screen(1920, 1080, 1020, 900) == (1020, 900)
+
+    def test_kleiner_bildschirm(self):
+        from dienstausweis.gui.dpi import clamp_to_screen
+
+        w, h = clamp_to_screen(1024, 600, 1240, 760)
+        assert w <= 1024 - 40 and h <= 600 - 90

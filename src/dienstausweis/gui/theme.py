@@ -13,35 +13,41 @@ resolve_ui() laufen auch ohne GUI (Self-Test).
 from __future__ import annotations
 
 # Voreinstellungen für die Farbschemata (Design-Tokens)
+# Hinweis: Alle Textpaare erfüllen WCAG AA (>= 4.5:1) – automatisch geprüft
+# durch build/check_contrast.py (auch in der CI).
 PRESETS: dict[str, dict] = {
     "hell": {
         "background": "#F3F6FB",      # Seitenhintergrund (dezent hellgrau)
         "surface": "#FFFFFF",         # weiße Karten
         "border": "#E2E8F0",          # dezente Kartenränder
-        "primary": "#172554",         # dunkles Marineblau (Panels, Titel)
-        "accent": "#2563EB",          # kräftiges Blau (Aktionen)
+        "primary": "#172554",         # dunkles Marineblau (Panels)
+        "title": "#172554",           # Titeltext (auf hellen Flächen)
+        "accent": "#2563EB",          # kräftiges Blau (Aktionen, Flächen)
+        "accent_text": "#2563EB",     # Akzent als Textfarbe (Links, Hinweise)
         "text": "#1E293B",
-        "muted": "#64748B",
+        "muted": "#5C6B80",
         "entry_background": "#FFFFFF",
         "console_bg": "#111827",      # Protokoll-Konsole
         "console_fg": "#E5E7EB",
-        "success": "#16A34A",
-        "danger": "#DC2626",
+        "success": "#15803D",
+        "danger": "#D12020",
         "on_primary": "#FFFFFF",
     },
     "dunkel": {
         "background": "#0F172A",
         "surface": "#1E293B",
         "border": "#334155",
-        "primary": "#0B1220",
-        "accent": "#3B82F6",
+        "primary": "#0B1220",         # Marineblau-Panel (dunkel)
+        "title": "#E2E8F0",           # Titeltext (auf dunklen Flächen)
+        "accent": "#2563EB",          # Flächen/Aktionen (weiße Schrift: 5,2:1)
+        "accent_text": "#60A5FA",     # Akzent als Textfarbe auf dunklem Grund
         "text": "#E2E8F0",
         "muted": "#94A3B8",
         "entry_background": "#273549",
         "console_bg": "#0B1220",
         "console_fg": "#E5E7EB",
         "success": "#22C55E",
-        "danger": "#EF4444",
+        "danger": "#F87171",
         "on_primary": "#FFFFFF",
     },
 }
@@ -75,13 +81,99 @@ def system_is_dark() -> bool:
         return False
 
 
+def system_high_contrast() -> bool:
+    """True, wenn der Windows-Hochkontrastmodus aktiv ist (sonst False)."""
+    import sys
+
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+
+        class HIGHCONTRAST(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint),
+                        ("dwFlags", ctypes.c_uint),
+                        ("lpszDefaultScheme", ctypes.c_wchar_p)]
+
+        hcf = HIGHCONTRAST()
+        hcf.cbSize = ctypes.sizeof(HIGHCONTRAST)
+        # SPI_GETHIGHCONTRAST = 0x0042, HCF_HIGHCONTRASTON = 0x01
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            0x0042, hcf.cbSize, ctypes.byref(hcf), 0)
+        return bool(ok) and bool(hcf.dwFlags & 0x01)
+    except Exception:
+        return False
+
+
+def _bgr_to_hex(bgr: int) -> str:
+    """Windows-Farbwert (BGR-Integer) nach #RRGGBB."""
+    return f"#{bgr & 0xFF:02x}{(bgr >> 8) & 0xFF:02x}{(bgr >> 16) & 0xFF:02x}"
+
+
+def system_high_contrast_ui() -> dict:
+    """Farbpalette aus den Windows-Systemfarben (Hochkontrastmodus).
+
+    Liefert außerhalb von Windows bzw. ohne Hochkontrast ein leeres Dict;
+    dann greifen die normalen Voreinstellungen.
+    """
+    import sys
+
+    if not sys.platform.startswith("win") or not system_high_contrast():
+        return {}
+    try:
+        import ctypes
+
+        def sys_color(index: int) -> str:
+            return _bgr_to_hex(ctypes.windll.user32.GetSysColor(index))
+
+        window = sys_color(5)        # COLOR_WINDOW
+        window_text = sys_color(0)   # COLOR_WINDOWTEXT
+        btn_face = sys_color(15)     # COLOR_BTNFACE
+        gray_text = sys_color(17)    # COLOR_GRAYTEXT
+        highlight = sys_color(13)    # COLOR_HIGHLIGHT
+        highlight_text = sys_color(14)  # COLOR_HIGHLIGHTTEXT
+        return {
+            "background": btn_face,
+            "surface": window,
+            "border": sys_color(16),      # COLOR_BTNSHADOW
+            "primary": window_text,       # Panels: Systemfarben bleiben lesbar
+            "title": window_text,
+            "accent": highlight,
+            "accent_text": highlight,
+            "text": window_text,
+            "muted": gray_text,
+            "entry_background": window,
+            "console_bg": window,
+            "console_fg": window_text,
+            "success": window_text,
+            "danger": window_text,
+            "on_primary": highlight_text,
+        }
+    except Exception:
+        return {}
+
+
 def resolve_ui(settings=None) -> dict:
     """Liefert die wirksamen UI-Werte (Einstellungen + Voreinstellungen).
 
     Preset 'system' folgt automatisch der Windows-Einstellung (hell/dunkel);
     dabei überschreibt die Systempalette die gespeicherten Einzelfarben.
+    Im Windows-Hochkontrastmodus werden IMMER die Systemfarben verwendet –
+    die Oberfläche bleibt dann in jedem gewählten Hochkontrast-Schema lesbar.
     """
     ui = dict(DEFAULT_UI)
+
+    hochkontrast = system_high_contrast_ui()
+    if hochkontrast:
+        ui.update(hochkontrast)
+        ui["preset"] = "hochkontrast"
+        if settings is not None:
+            stored = settings.get("ui") or {}
+            for key in ("font_size", "font_family"):
+                if key in stored:
+                    ui[key] = stored[key]
+        return ui
+
     if settings is not None:
         stored = settings.get("ui") or {}
         preset = str(stored.get("preset", "hell"))
@@ -156,45 +248,74 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
                     insertcolor=text, font=base_font)
     style.configure("TFrame", background=bg)
     style.configure("TLabel", background=bg, foreground=text)
-    style.configure("TButton", background=surface, foreground=text, focuscolor=bg,
+    style.configure("TButton", background=surface, foreground=text,
+                    focuscolor=_shade(accent, 0.7),  # sichtbarer Fokusring
                     padding=(px(12), px(8)), font=base_font)
     style.map("TButton",
-              background=[("active", _shade(surface, 0.94)), ("pressed", _shade(surface, 0.88))],
-              foreground=[("active", text), ("pressed", text)])
-    style.configure("Accent.TButton", background=accent, foreground="#ffffff",
+              background=[("active", _shade(surface, 0.94)), ("pressed", _shade(surface, 0.88)),
+                          ("disabled", _shade(surface, 1.0))],
+              foreground=[("active", text), ("pressed", text),
+                          ("disabled", ui.get("muted", _shade(text, 1.6)))])
+    style.configure("Accent.TButton", background=accent, foreground=ui.get("on_primary", "#ffffff"),
                     padding=(px(14), px(9)), font=bold_font)
     style.map("Accent.TButton",
-              background=[("active", hover), ("pressed", _shade(accent, 0.7))],
-              foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
-    style.configure("CTA.TButton", background=accent, foreground="#ffffff",
+              background=[("active", hover), ("pressed", _shade(accent, 0.7)),
+                          ("disabled", _shade(accent, 1.4))],
+              foreground=[("active", ui.get("on_primary", "#ffffff")),
+                          ("pressed", ui.get("on_primary", "#ffffff")),
+                          ("disabled", _shade(ui.get("on_primary", "#ffffff"), 0.85))])
+    style.configure("CTA.TButton", background=accent, foreground=ui.get("on_primary", "#ffffff"),
                     padding=(px(28), px(14)), font=(family, ui["font_size"] + 2, "bold"))
     style.map("CTA.TButton",
               background=[("active", hover), ("pressed", _shade(accent, 0.7)),
                           ("disabled", _shade(accent, 1.35))],
-              foreground=[("disabled", _shade("#ffffff", 0.95))])
+              foreground=[("disabled", _shade(ui.get("on_primary", "#ffffff"), 0.95))])
     style.configure("Ghost.TButton", background=bg, foreground=text,
                     padding=(px(12), px(8)), font=base_font)
     style.map("Ghost.TButton",
-              background=[("active", _shade(bg, 0.94)), ("pressed", _shade(bg, 0.88))])
+              background=[("active", _shade(bg, 0.94)), ("pressed", _shade(bg, 0.88)),
+                          ("disabled", bg)],
+              foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
     style.configure("TEntry", fieldbackground=entry_bg, foreground=text,
                     insertcolor=text, padding=(px(10), px(8)))
+    style.map("TEntry",
+              fieldbackground=[("disabled", _shade(entry_bg, 0.96))],
+              foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
     style.configure("TCombobox", fieldbackground=entry_bg, foreground=text,
                     background=surface, arrowcolor=text, padding=(px(10), px(8)))
     style.map("TCombobox",
-              fieldbackground=[("readonly", entry_bg)],
-              foreground=[("readonly", text)],
+              fieldbackground=[("readonly", entry_bg), ("disabled", _shade(entry_bg, 0.96))],
+              foreground=[("readonly", text),
+                          ("disabled", ui.get("muted", _shade(text, 1.6)))],
               selectbackground=[("readonly", entry_bg)],
               selectforeground=[("readonly", text)],
               arrowcolor=[("readonly", text)])
-    style.configure("TCheckbutton", background=bg, foreground=text, focuscolor=bg)
-    style.configure("TRadiobutton", background=bg, foreground=text, focuscolor=bg)
+    # Auswahlliste der Combobox (tk-Listbox im Popdown) ebenfalls einfärben
+    try:
+        root.option_add("*TCombobox*Listbox.background", entry_bg)
+        root.option_add("*TCombobox*Listbox.foreground", text)
+        root.option_add("*TCombobox*Listbox.selectBackground", accent)
+        root.option_add("*TCombobox*Listbox.selectForeground", ui.get("on_primary", "#ffffff"))
+    except tk.TclError:
+        pass
+    style.configure("TCheckbutton", background=bg, foreground=text,
+                    focuscolor=_shade(accent, 0.7))
+    style.map("TCheckbutton",
+              background=[("active", bg)],
+              foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
+    style.configure("TRadiobutton", background=bg, foreground=text,
+                    focuscolor=_shade(accent, 0.7))
+    style.map("TRadiobutton",
+              background=[("active", bg)],
+              foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
     style.configure("TLabelframe", background=bg, foreground=text)
     style.configure("TLabelframe.Label", background=bg, foreground=text)
     style.configure("TNotebook", background=bg, bordercolor=border)
     style.configure("TNotebook.Tab", background=_shade(bg, 0.93), foreground=text,
                     padding=[18, 9], font=bold_font)
     style.map("TNotebook.Tab",
-              background=[("selected", surface)],
+              background=[("selected", surface), ("active", _shade(bg, 0.88))],
+              foreground=[("selected", ui.get("title", text))],
               expand=[("selected", [1, 1, 1, 0])])
     style.configure("Treeview", background=surface, foreground=text,
                     fieldbackground=surface, bordercolor=border,
@@ -209,6 +330,10 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
                     troughcolor=bg, arrowcolor=text, bordercolor=bg)
     style.configure("Horizontal.TScrollbar", background=_shade(bg, 0.92),
                     troughcolor=bg, arrowcolor=text, bordercolor=bg)
+    style.map("Vertical.TScrollbar",
+              background=[("active", _shade(bg, 0.86)), ("pressed", _shade(bg, 0.8))])
+    style.map("Horizontal.TScrollbar",
+              background=[("active", _shade(bg, 0.86)), ("pressed", _shade(bg, 0.8))])
     style.configure("TProgressbar", background=accent,
                     troughcolor=_shade(bg, 0.88), bordercolor=_shade(bg, 0.88))
     style.configure("Navy.TProgressbar", background=ui.get("accent", accent),

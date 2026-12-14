@@ -135,13 +135,19 @@ class Tooltip:
         if self._tip is not None:
             return
         try:
+            from . import theme as theme_mod
+
+            ui = theme_mod.CURRENT_UI
             x = self.widget.winfo_rootx() + 12
             y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
             tip = tk.Toplevel(self.widget)
             tip.wm_overrideredirect(True)
             tip.wm_geometry(f"+{x}+{y}")
-            tk.Label(tip, text=self.text, background="#FFFFDD", foreground="#222222",
-                     relief="solid", borderwidth=1, font=("Segoe UI", 9),
+            tk.Label(tip, text=self.text,
+                     background=ui.get("console_bg", "#FFFFDD"),
+                     foreground=ui.get("console_fg", "#222222"),
+                     relief="solid", borderwidth=1,
+                     font=(ui.get("font_family", "Segoe UI"), ui.get("font_size", 10) - 1),
                      padx=6, pady=3).pack()
             self._tip = tip
         except Exception:
@@ -163,7 +169,7 @@ class StatusPill(tk.Frame):
     STATES: dict[str, tuple[str, str]] = {
         # Zustand: (Text, Farbschlüssel)
         "bereit": ("Bereit", "success"),
-        "arbeit": ("Verarbeitung läuft", "accent"),
+        "arbeit": ("Verarbeitung läuft", "accent_text"),
         "fertig": ("Erfolgreich abgeschlossen", "success"),
         "fehler": ("Fehler aufgetreten", "danger"),
     }

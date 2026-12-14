@@ -11,29 +11,36 @@ from tkinter import filedialog, messagebox, ttk
 from .common import ColorButton
 from .theme import PRESETS, resolve_ui
 
-SETTINGS_TABS = ("Allgemein", "Oberfläche", "Spaltenzuordnung", "FLEX 0/1",
-                 "Abkürzungen", "Ausgabe", "Log")
+SETTINGS_TABS = ("Allgemein", "Oberfläche", "Logo", "Spaltenzuordnung", "FLEX 0/1",
+                 "Abkürzungen", "Berechtigungen", "Ausgabe", "Log")
 
 
 class SettingsDialog(tk.Toplevel):
     """Alle Anwendungseinstellungen – Änderungen werden automatisch gespeichert."""
 
-    def __init__(self, master, settings, on_theme_change=None):
+    def __init__(self, master, settings, on_theme_change=None, profiles=None):
         super().__init__(master)
         self.settings = settings
         self._theme_cb = on_theme_change
+        self._profiles = list(profiles or [])
+        self._logo_ref = None
+        self._logo_cb = None
         self.title("Einstellungen")
-        self.geometry("760x620")
-        self.minsize(700, 560)
+        from .dpi import fit_window
+
+        fit_window(self, 760, 620)
+        self.minsize(640, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
         self._build_general()
         self._build_appearance()
+        self._build_logo()
         self._build_columns()
         self._build_mapping("flex")
         self._build_mapping("abbr")
+        self._build_berechtigungen()
         self._build_output()
         self._build_log()
 
@@ -77,6 +84,123 @@ class SettingsDialog(tk.Toplevel):
         ttk.Checkbutton(row, text="Abkürzungen als Klartext anzeigen",
                         variable=self.resolve_var).pack(side="left")
 
+    # --- Logo (pro Profil) ---------------------------------------------
+    def _build_logo(self) -> None:
+        frame = ttk.Frame(self.notebook)
+        self.notebook.add(frame, text="  Logo  ")
+
+        ttk.Label(frame, text="Jedes Profil kann ein eigenes Logo tragen (z. B. VLEXX, "
+                              "LÄNDERBAHN). Auf der Karte erscheint es über ein Element "
+                              "des Typs „Logo (Profil)“ im Layout-Konfigurator "
+                              "(Hinzufügen → Logo (Profil)). Die Bilddatei wird ins "
+                              "Datenverzeichnis kopiert und reist mit der Anwendung.",
+                  wraplength=680).pack(anchor="w", padx=10, pady=(10, 4))
+
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True, padx=10, pady=4)
+
+        links = ttk.Frame(body)
+        links.pack(side="left", fill="both", expand=True)
+        self.logo_tree = ttk.Treeview(links, columns=("status",), show="tree headings",
+                                      height=8, selectmode="browse")
+        self.logo_tree.heading("#0", text="Profil")
+        self.logo_tree.heading("status", text="Logo")
+        self.logo_tree.column("#0", width=200)
+        self.logo_tree.column("status", width=90, anchor="center")
+        self.logo_tree.pack(fill="both", expand=True)
+        self.logo_tree.bind("<<TreeviewSelect>>", lambda e: self._logo_anzeigen())
+
+        rechts = ttk.Frame(body)
+        rechts.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        self.logo_preview = ttk.Label(rechts, anchor="center",
+                                      text="(Profil auswählen)", relief="solid")
+        self.logo_preview.pack(fill="both", expand=True, pady=(0, 6))
+        btns = ttk.Frame(rechts)
+        btns.pack(fill="x")
+        ttk.Button(btns, text="Logo wählen …",
+                   command=self._logo_waehlen).pack(side="left")
+        ttk.Button(btns, text="Logo entfernen",
+                   command=self._logo_entfernen).pack(side="left", padx=6)
+        self.logo_info = ttk.Label(rechts, text="", wraplength=320)
+        self.logo_info.pack(fill="x", pady=(6, 0))
+
+        self._logo_liste_fuellen()
+
+    def _logo_profile(self):
+        sel = self.logo_tree.selection()
+        if not sel:
+            return None
+        index = self.logo_tree.index(sel[0])
+        if index < len(self._profiles):
+            return self._profiles[index]
+        return None
+
+    def _logo_liste_fuellen(self) -> None:
+        self.logo_tree.delete(*self.logo_tree.get_children())
+        for prof in self._profiles:
+            from ..profiles_io import logo_path
+
+            status = "gesetzt" if logo_path(prof) else "–"
+            self.logo_tree.insert("", "end", text=prof.name, values=(status,))
+        self._logo_anzeigen()
+
+    def _logo_anzeigen(self) -> None:
+        from PIL import ImageTk
+
+        from ..profiles_io import load_profile_logo
+        from .preview import fit_image
+
+        self._logo_ref = None
+        prof = self._logo_profile()
+        if prof is None:
+            self.logo_preview.configure(image="", text="(Profil auswählen)")
+            self.logo_info.configure(text="")
+            return
+        bild = load_profile_logo(prof)
+        if bild is None:
+            self.logo_preview.configure(image="", text="(kein Logo gesetzt)")
+            self.logo_info.configure(text="")
+            return
+        klein = fit_image(bild.convert("RGB"), 300, 120)
+        self._logo_ref = ImageTk.PhotoImage(klein)
+        self.logo_preview.configure(image=self._logo_ref, text="")
+        self.logo_info.configure(text=f"Datei: {prof.logo}")
+
+    def _logo_waehlen(self) -> None:
+        from ..profiles_io import save_profile, set_profile_logo
+
+        prof = self._logo_profile()
+        if prof is None:
+            messagebox.showinfo("Einstellungen",
+                                "Bitte zuerst ein Profil in der Liste auswählen.")
+            return
+        pfad = filedialog.askopenfilename(
+            parent=self, title="Logo wählen",
+            filetypes=[("Bilddateien", "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"),
+                       ("Alle Dateien", "*.*")])
+        if not pfad:
+            return
+        try:
+            set_profile_logo(prof, pfad)
+            save_profile(prof)
+        except Exception as exc:
+            messagebox.showerror(
+                "Einstellungen",
+                f"Das Logo konnte nicht übernommen werden:\n{exc}\n\n"
+                "Bitte eine gültige Bilddatei auswählen.")
+            return
+        self._logo_liste_fuellen()
+
+    def _logo_entfernen(self) -> None:
+        from ..profiles_io import clear_profile_logo, save_profile
+
+        prof = self._logo_profile()
+        if prof is None:
+            return
+        clear_profile_logo(prof)
+        save_profile(prof)
+        self._logo_liste_fuellen()
+
     # --- Oberfläche (Farbschema) ---------------------------------------
     def _build_appearance(self) -> None:
         frame = ttk.Frame(self.notebook)
@@ -102,7 +226,9 @@ class SettingsDialog(tk.Toplevel):
         for key, label in (("background", "Hintergrund:"),
                            ("surface", "Karten/Flächen:"),
                            ("primary", "Marineblau (Panels):"),
+                           ("title", "Titeltext:"),
                            ("accent", "Akzent (Aktionen):"),
+                           ("accent_text", "Akzent (Text/Links):"),
                            ("text", "Text:"),
                            ("muted", "Text gedämpft:"),
                            ("entry_background", "Eingabefelder:"),
@@ -252,6 +378,128 @@ class SettingsDialog(tk.Toplevel):
         else:
             self._abbr_tree = tree
             self._abbr_refresh = refresh
+        refresh()
+
+    # --- Berechtigungen -------------------------------------------------
+    def _excel_spalten(self) -> tuple:
+        """Spaltenköpfe der zuletzt gewählten Mitarbeiter.xlsx (für Auswahlfelder)."""
+        try:
+            from openpyxl import load_workbook
+
+            path = self.settings.get("last_excel_path", "")
+            if not path or not Path(path).is_file():
+                return ()
+            wb = load_workbook(str(path), read_only=True, data_only=True)
+            ws = wb.worksheets[0]
+            kopf = next(ws.iter_rows(min_row=1, max_row=1, values_only=True))
+            wb.close()
+            return tuple(str(c) for c in kopf if c)
+        except Exception:
+            return ()
+
+    def _build_berechtigungen(self) -> None:
+        """Tabelle: welche Berechtigung kommt aus welcher Spalte (gesetzt/nicht)."""
+        frame = ttk.Frame(self.notebook)
+        self.notebook.add(frame, text="  Berechtigungen  ")
+        self._berecht_frame = frame
+        ttk.Label(frame, text="Hier legen Sie fest, aus welcher Excel-Spalte jede Berechtigung\n"
+                              "gelesen wird und welche Zellwerte sie als gesetzt bzw. nicht gesetzt\n"
+                              "markieren. Gesetzte Berechtigungen steuern die Kreuz-Elemente\n"
+                              "auf der Rückseite – pro Person passend zu ihren Daten.",
+                  wraplength=680).pack(anchor="w", padx=10, pady=(10, 4))
+
+        tree_frame = ttk.Frame(frame)
+        tree_frame.pack(fill="both", expand=True, padx=10, pady=4)
+        tree = ttk.Treeview(tree_frame, columns=("a", "b", "c", "d"),
+                            show="headings", height=8)
+        tree.heading("a", text="Berechtigung")
+        tree.heading("b", text="Excel-Spalte")
+        tree.heading("c", text="Gesetzt-Werte")
+        tree.heading("d", text="Nicht gesetzt-Werte")
+        tree.column("a", width=220)
+        tree.column("b", width=150)
+        tree.column("c", width=120)
+        tree.column("d", width=130)
+        scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="left", fill="y")
+
+        edit = ttk.Frame(frame)
+        edit.pack(fill="x", padx=10, pady=2)
+        var_name = tk.StringVar()
+        var_spalte = tk.StringVar()
+        var_gesetzt = tk.StringVar()
+        var_nicht = tk.StringVar()
+        ttk.Label(edit, text="Berechtigung:").pack(side="left")
+        ttk.Entry(edit, textvariable=var_name, width=26).pack(side="left", padx=2)
+        ttk.Label(edit, text="Excel-Spalte:").pack(side="left")
+        self._berecht_spalten_box = ttk.Combobox(
+            edit, textvariable=var_spalte, width=18, values=self._excel_spalten())
+        self._berecht_spalten_box.pack(side="left", padx=2)
+        edit2 = ttk.Frame(frame)
+        edit2.pack(fill="x", padx=10, pady=2)
+        ttk.Label(edit2, text="gesetzt-Werte:").pack(side="left")
+        ttk.Entry(edit2, textvariable=var_gesetzt, width=14).pack(side="left", padx=2)
+        ttk.Label(edit2, text="nicht gesetzt-Werte:").pack(side="left")
+        ttk.Entry(edit2, textvariable=var_nicht, width=14).pack(side="left", padx=2)
+
+        source = self.settings.berechtigungen
+
+        def refresh() -> None:
+            tree.delete(*tree.get_children())
+            for eintrag in source:
+                tree.insert("", "end", values=(
+                    eintrag.get("name", ""), eintrag.get("spalte", ""),
+                    eintrag.get("gesetzt", ""), eintrag.get("nicht_gesetzt", "")))
+
+        def add() -> None:
+            name = var_name.get().strip()
+            if not name:
+                return
+            eintrag = {
+                "name": name,
+                "spalte": var_spalte.get().strip(),
+                "gesetzt": var_gesetzt.get().strip(),
+                "nicht_gesetzt": var_nicht.get().strip(),
+            }
+            for i, alt in enumerate(source):
+                if str(alt.get("name", "")).strip().casefold() == name.casefold():
+                    source[i] = eintrag
+                    break
+            else:
+                source.append(eintrag)
+            refresh()
+
+        def remove() -> None:
+            for item in tree.selection():
+                werte = tree.item(item, "values")
+                name = str(werte[0])
+                source[:] = [b for b in source
+                             if str(b.get("name", "")).strip() != name]
+            refresh()
+
+        def on_select(_event=None) -> None:
+            selection = tree.selection()
+            if selection:
+                werte = tree.item(selection[0], "values")
+                var_name.set(werte[0])
+                var_spalte.set(werte[1])
+                var_gesetzt.set(werte[2])
+                var_nicht.set(werte[3])
+
+        tree.bind("<<TreeviewSelect>>", on_select)
+        ttk.Button(edit2, text="Hinzufügen/Ändern", command=add).pack(side="left", padx=2)
+        ttk.Button(edit2, text="Entfernen", command=remove).pack(side="left", padx=2)
+        ttk.Button(edit2, text="Spalten aus Excel",
+                   command=lambda: self._berecht_spalten_box.configure(
+                       values=self._excel_spalten())).pack(side="left", padx=2)
+        ttk.Label(frame, text="Werte kommagetrennt, z. B. „1, x, ja“. Leer = Standard "
+                              "(1/wahr/x/ja …). Nicht-gesetzt-Werte haben Vorrang.",
+                  wraplength=680).pack(anchor="w", padx=10, pady=(2, 8))
+
+        self.berecht_tree = tree
+        self._berecht_refresh = refresh
         refresh()
 
     # --- Ausgabe --------------------------------------------------------
@@ -424,8 +672,10 @@ class SelfTestDialog(tk.Toplevel):
     def __init__(self, master, autorun: bool = True):
         super().__init__(master)
         self.title("Self-Test")
-        self.geometry("720x520")
-        self.minsize(600, 400)
+        from .dpi import fit_window
+
+        fit_window(self, 720, 520)
+        self.minsize(560, 360)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         bar = ttk.Frame(self)

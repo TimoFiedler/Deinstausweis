@@ -85,6 +85,16 @@ jobs:
           path: data/selftest_report.txt
           if-no-files-found: ignore
 
+      - name: GUI-Screenshots als Artefakt sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-windows
+          path: |
+            gui_smoke*.png
+            smoke_*.png
+          if-no-files-found: ignore
+
       - name: EXE als Artefakt hochladen
         uses: actions/upload-artifact@v4
         with:

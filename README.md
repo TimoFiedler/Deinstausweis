@@ -34,8 +34,20 @@ ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
   haben keinen Excel-Eintrag. Export als CSV. Laufende Durchläufe lassen sich abbrechen,
   die Restzeit wird angezeigt.
 - **Layout-Konfigurator** – grafisch mit Live-Vorschau; Elemente per Drag & Drop und
-  exakt per mm/px-Eingabe; pro Element Position, Größe, Abstände, Ausrichtung,
+  exakt per mm/px-Eingabe; beim Verschieben **Canva-Abstandshilfen**: auf vorhandene
+  Abstände einrasten (z. B. 1 mm) und Abstände als Hilfslinien mit Wert anzeigen;
+  pro Element Position, Größe, Abstände, Ausrichtung,
   Schriftart/-größe/-farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit.
+- **Eigenes Logo je Profil** – z. B. VLEXX-Logo im Profil „Vlexx“, LÄNDERBAHN-Logo im
+  Profil „Länderbahn“. Verwaltet unter **Einstellungen → Logo** (Vorschau, Auswählen,
+  Entfernen), angezeigt über das Layout-Element „Logo (Profil)“ oder ein Bild-Element
+  mit der Quelle „Profil-Logo“.
+- **Berechtigungs-Kreuze** – das Layout-Element „Kreuz (Berechtigung)“ zeigt auf der
+  Rückseite ein Kästchen, das je Person passend zu ihren Berechtigungen gesetzt ist.
+  Über **Einstellungen → „Berechtigungen“** legen Sie als Zuordnungstabelle fest, aus
+  welcher Excel-Spalte jede Berechtigung gelesen wird und welche Zellwerte gesetzt/
+  nicht gesetzt bedeuten; zusätzlich sind 0/1-Spalten, Tätigkeitenlisten und eigene
+  Wertelisten möglich. Marke (Kreuz/Haken/Punkt) frei wählbar.
 - **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/automatisch nach
   Windows-Einstellung/individuelle Farben für Hintergrund, Akzent, Text, Eingabefelder)
   und Schriftgröße, mit sofortiger Vorschau. Das Fenster merkt sich Größe und Position.
@@ -76,6 +88,10 @@ den Duplexdruck (beide PDFs auf dasselbe Papier blattweise).
   Mitarbeiter.xlsx-Formate, Fotoanforderungen, PDF-Ausgabe, Status und Log.
 - [Technische Dokumentation](docs/TECHNIK.md) – Projektstruktur, Architektur,
   JSON-Schema, Build-Anleitung, Self-Test.
+- [Troubleshooting](docs/TROUBLESHOOTING.md) – SmartScreen/Defender,
+  Schreibrechte, Fotozuordnung, Laufzeitfehler.
+- [Release-Check](docs/RELEASE_CHECK.md) – Prüfbericht der Vollversion
+  (Befund → Fix → Verifikation, offene Punkte, manuelle Testliste).
 - [CHANGELOG.md](CHANGELOG.md) – Änderungen pro Version.
 
 ## Repository-Inhalt
@@ -105,10 +121,10 @@ EXE vor der Auslieferung mit `--selftest` und `--gui-smoke` geprüft. Die EXE wi
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests/          # 158 automatische Tests (inkl. Golden Images)
+python -m pytest tests/          # 216 automatische Tests (inkl. Golden Images)
 ruff check src tests             # Stil und echte Fehler
 mypy                             # Typenprüfung des Kerns
-python -m dienstausweis --selftest   # 23 Funktionstests mit Testdaten
+python -m dienstausweis --selftest   # 26 Funktionstests mit Testdaten
 ```
 
 Der CI-Workflow prüft Tests und Self-Test auf **Linux und Windows**;

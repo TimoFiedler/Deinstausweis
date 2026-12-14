@@ -8,12 +8,13 @@ Layouts in sich; jedes Profil kann eigene Layouts haben).
 from __future__ import annotations
 
 import json
+import logging
 import re
 import uuid
 from pathlib import Path
 
 from . import paths
-from .models import CardLayout, LayoutElement, Profile
+from .models import CardLayout, LayoutElement, Profile, migrate_dict
 
 # ---------------------------------------------------------------------------
 # Standard-Layout (CR80) – Grundlage für neue Profile
@@ -109,6 +110,64 @@ def profile_path(profile_id: str) -> Path:
     return paths.profiles_dir() / f"{safe}.json"
 
 
+# ---------------------------------------------------------------------------
+# Profil-Logo (pro Profil eigenes Logo, portabel im Datenordner)
+# ---------------------------------------------------------------------------
+
+def logo_dir() -> Path:
+    """Ordner für Profil-Logos (neben den Profilen, reist mit dem Datenordner)."""
+    d = paths.profiles_dir() / "logos"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def logo_path(profile: Profile) -> Path | None:
+    """Löst das Logo des Profils auf (None, wenn keines gesetzt/lesbar)."""
+    rel = (getattr(profile, "logo", "") or "").strip()
+    if not rel:
+        return None
+    kandidat = Path(rel)
+    if not kandidat.is_absolute():
+        kandidat = paths.profiles_dir() / rel
+    return kandidat if kandidat.is_file() else None
+
+
+def load_profile_logo(profile: Profile):
+    """Lädt das Profil-Logo als PIL-Bild (RGBA) oder None."""
+    pfad = logo_path(profile)
+    if pfad is None:
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(str(pfad)) as img:
+            return img.convert("RGBA")
+    except Exception:
+        return None
+
+
+def set_profile_logo(profile: Profile, source: str | Path) -> Path:
+    """Übernimmt eine Logodatei ins Profil (Kopie als PNG im Datenordner)."""
+    from PIL import Image
+
+    ziel = logo_dir() / f"{profile.id}.png"
+    with Image.open(str(source)) as img:
+        img.convert("RGBA").save(ziel, "PNG")
+    profile.logo = f"logos/{profile.id}.png"
+    return ziel
+
+
+def clear_profile_logo(profile: Profile) -> None:
+    """Entfernt das Profil-Logo (Datei und Eintrag)."""
+    pfad = logo_path(profile)
+    if pfad is not None:
+        try:
+            pfad.unlink()
+        except OSError:
+            pass
+    profile.logo = ""
+
+
 def save_profile(profile: Profile) -> Path:
     path = profile_path(profile.id)
     path.write_text(json.dumps(profile.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -117,6 +176,9 @@ def save_profile(profile: Profile) -> Path:
 
 def load_profile(path: Path) -> Profile:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data, hinweise = migrate_dict(data, f"Profil '{Path(path).name}'")
+    for hinweis in hinweise:
+        logging.getLogger("dienstausweis").warning(hinweis)
     return Profile.from_dict(data)
 
 
@@ -133,6 +195,7 @@ def list_profiles() -> list[Profile]:
 
 
 def delete_profile(profile: Profile) -> None:
+    clear_profile_logo(profile)   # Logodatei mit entfernen
     try:
         profile_path(profile.id).unlink(missing_ok=True)
     except OSError:
@@ -149,7 +212,12 @@ def duplicate_profile(profile: Profile) -> Profile:
         lay["id"] = f"layout-{uuid.uuid4().hex[:6]}"
         if data.get("active_layout_id") == old:
             data["active_layout_id"] = lay["id"]
+    logo_quelle = logo_path(profile)
     new = Profile.from_dict(data)
+    if logo_quelle is not None:
+        set_profile_logo(new, logo_quelle)   # eigene Logodatei für die Kopie
+    else:
+        new.logo = ""
     save_profile(new)
     return new
 
@@ -160,6 +228,7 @@ def export_profile(profile: Profile, path: Path) -> None:
 
 def import_profile(path: Path) -> Profile:
     profile = load_profile(path)
+    logo_quelle = logo_path(profile)   # vor der ID-Änderung auflösen
     # Neue IDs vergeben, damit Importe nichts überschreiben
     profile.id = f"profile-{uuid.uuid4().hex[:6]}"
     for lay in profile.layouts:
@@ -167,6 +236,10 @@ def import_profile(path: Path) -> Profile:
         lay.id = f"layout-{uuid.uuid4().hex[:6]}"
         if profile.active_layout_id == old:
             profile.active_layout_id = lay.id
+    if logo_quelle is not None:
+        set_profile_logo(profile, logo_quelle)   # Logo mit übernehmen
+    else:
+        profile.logo = ""
     save_profile(profile)
     return profile
 
@@ -176,7 +249,11 @@ def export_layout(layout: CardLayout, path: Path) -> None:
 
 
 def import_layout(path: Path) -> CardLayout:
-    layout = CardLayout.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data, hinweise = migrate_dict(data, f"Layout '{Path(path).name}'")
+    for hinweis in hinweise:
+        logging.getLogger("dienstausweis").warning(hinweis)
+    layout = CardLayout.from_dict(data)
     layout.id = f"layout-{uuid.uuid4().hex[:6]}"
     return layout
 

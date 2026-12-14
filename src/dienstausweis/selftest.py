@@ -204,6 +204,16 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
             report.add(name, False, detail)
             log.error("Self-Test fehlgeschlagen: %s – %s", name, detail)
             log.debug("Traceback:\n%s", traceback.format_exc())
+            # Für die CI-Auswertung als Annotation ausgeben (ASCII-sicher,
+            # stdout – stderr hat auf Windows eine begrenzte Kodierung)
+            try:
+                tb = traceback.format_exc()
+                msg = f"{name}: {detail} | {tb}"
+                msg = msg.encode("ascii", "backslashreplace").decode("ascii")
+                msg = msg.replace("\n", "%0A")
+                print(f"::error title=SelfTest::{msg}", flush=True)
+            except Exception:
+                pass
 
     # ---- Testdaten ---------------------------------------------------
     data: dict = {}
@@ -502,6 +512,120 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         return f"Vorder/Rückseite gerendert ({w}x{h} px)"
 
     check("Ausweis bauen (Vorder- und Rückseite)", t_render)
+
+    # ---- Profil-Logo (eigenes Logo je Profil) ------------------------
+    def t_logo():
+        from PIL import Image as PILImage
+
+        from .models import LayoutElement
+        from .profiles_io import clear_profile_logo, load_profile_logo, set_profile_logo
+
+        profile = create_default_profile("Logo")
+        lay = profile.active_layout()
+        lay.front_elements.append(LayoutElement(
+            type="logo", x_mm=55, y_mm=3, w_mm=25, h_mm=8))
+        logo_datei = workdir / "logo_test.png"
+        PILImage.new("RGB", (240, 80), (200, 30, 30)).save(logo_datei)
+        set_profile_logo(profile, logo_datei)
+        if load_profile_logo(profile) is None:
+            raise AssertionError("Profil-Logo wurde nicht gespeichert")
+        front = render_side(lay, "front", None, None, dpi=150, logo=load_profile_logo(profile))
+        # Logo-Region (oben rechts) muss die Logofarbe zeigen
+        region = front.crop((int(front.width * 0.60), 0, int(front.width * 0.95),
+                             int(front.height * 0.20))).convert("RGB")
+        daten: list = list(region.getdata())
+        rot = sum(1 for pxl in daten if pxl[0] > 150 and pxl[1] < 100)
+        if rot < 50:
+            raise AssertionError("Logo-Region ohne Logo – Profil-Logo nicht gerendert")
+        clear_profile_logo(profile)
+        return "Profil-Logo gesetzt, gerendert und entfernt"
+
+    check("Profil-Logo (eigenes Logo je Profil)", t_logo)
+
+    # ---- Kreuz/Berechtigung + Zeilenumbruch ---------------------------
+    def t_kreuz():
+        import numpy as np
+        from PIL import Image
+
+        from .models import LayoutElement
+
+        # Kreuz folgt der 0/1-Berechtigung aus der Excel
+        profile = create_default_profile("Kreuz")
+        lay = profile.active_layout()
+        lay.back_elements.append(LayoutElement(
+            type="kreuz", x_mm=10, y_mm=10, w_mm=3, h_mm=3,
+            field="extras.Berechtigung", border_color="#333333"))
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
+        person = sheet.persons[0]
+        person.extras["Berechtigung"] = "1"
+        an = render_side(lay, "back", person, None, dpi=150)
+        person.extras["Berechtigung"] = "0"
+        aus = render_side(lay, "back", person, None, dpi=150)
+        if an.tobytes() == aus.tobytes():
+            raise AssertionError("Kreuz folgt nicht der Berechtigung (0/1)")
+
+        # Zeilenumbruch: Inhalt rückt nach unten, Schrift bleibt gleich
+        lay2 = create_default_profile("Umbruch").active_layout()
+        lay2.front_elements.clear()
+        lay2.front_elements.append(LayoutElement(
+            type="field", x_mm=5, y_mm=5, w_mm=40, h_mm=5,
+            field="extras.Tätigkeit"))
+        lay2.front_elements.append(LayoutElement(
+            type="text", x_mm=5, y_mm=11, w_mm=40, h_mm=5,
+            text="DARUNTER", color="#CC0000"))
+
+        def rot_oben(img: Image.Image) -> int:
+            arr = np.asarray(img.convert("RGB"))
+            rot = np.argwhere((arr[:, :, 0] > 150) & (arr[:, :, 1] < 140)
+                              & (arr[:, :, 2] < 140))
+            return int(rot[:, 0].min()) if rot.size else -1
+
+        person.extras["Tätigkeit"] = "Sachbaerbeiterin Erlösmanagement"
+        img_lang = render_side(lay2, "front", person, None, dpi=150)
+        person.extras["Tätigkeit"] = "Kurz"
+        img_kurz = render_side(lay2, "front", person, None, dpi=150)
+        oben_lang = rot_oben(img_lang)
+        oben_kurz = rot_oben(img_kurz)
+        if oben_lang <= oben_kurz + 2:
+            raise AssertionError("Umbruch schiebt den Inhalt nicht nach unten")
+        arr = np.asarray(img_lang.convert("RGB"))
+        rot_maske = (arr[:, :, 0] > 150) & (arr[:, :, 1] < 140) & (arr[:, :, 2] < 140)
+        schwarz = np.argwhere((arr.sum(axis=2) < 450) & ~rot_maske)
+        if int(schwarz[:, 0].max()) >= oben_lang:
+            raise AssertionError("Umgrochener Text überlappt das Element darunter")
+        return "Kreuz folgt 0/1, Umbruch schiebt nach unten"
+
+    check("Kreuz/Berechtigung und Zeilenumbruch", t_kreuz)
+
+    # ---- Berechtigungs-Zuordnung (Einstellungen) ----------------------
+    def t_zuordnung():
+        from .excel_parser import wende_berechtigungen_an
+        from .models import LayoutElement
+
+        mapping = [{"name": "Zugeordnet", "spalte": "Berechtigung",
+                    "gesetzt": "1, ja", "nicht_gesetzt": "nein"}]
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
+        person_a = sheet.persons[0]
+        person_a.extras["Berechtigung"] = "ja"
+        wende_berechtigungen_an(person_a, mapping)
+        person_b = sheet.persons[1]
+        person_b.extras["Berechtigung"] = "nein"
+        wende_berechtigungen_an(person_b, mapping)
+        if "Zugeordnet" not in person_a.flex_items:
+            raise AssertionError("Zuordnung: gesetzte Berechtigung nicht übernommen")
+        if "Zugeordnet" in person_b.flex_items:
+            raise AssertionError("Zuordnung: 'nicht gesetzt' wurde ignoriert")
+        lay = create_default_profile("Zuordnung").active_layout()
+        lay.back_elements.append(LayoutElement(
+            type="kreuz", x_mm=10, y_mm=10, w_mm=3, h_mm=3,
+            field="flex_items", extra={"schluessel": "Zugeordnet"}))
+        an = render_side(lay, "back", person_a, None, dpi=150)
+        aus = render_side(lay, "back", person_b, None, dpi=150)
+        if an.tobytes() == aus.tobytes():
+            raise AssertionError("Zuordnung: Kreuz folgt der Tabelle nicht")
+        return "Spalte → Berechtigung → Kreuz (gesetzt/nicht gesetzt)"
+
+    check("Berechtigungs-Zuordnung (Einstellungen)", t_zuordnung)
 
     # ---- Kompletter Lauf + PDFs -------------------------------------
     out_dir = workdir / "output"

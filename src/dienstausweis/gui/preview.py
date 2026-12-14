@@ -31,15 +31,19 @@ def fit_image(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
 class PreviewDialog(tk.Toplevel):
     """Zeigt Foto, Zuschnitt und Karte; erlaubt manuelle Zuschnittkorrektur."""
 
-    def __init__(self, master, record: PersonRecord, layout, settings, on_saved=None):
+    def __init__(self, master, record: PersonRecord, layout, settings,
+                 on_saved=None, logo=None):
         super().__init__(master)
         self.record = record
         self.layout = layout
         self.settings = settings
         self._on_saved = on_saved
+        self._logo = logo
         self.title(f"Vorschau – {record.person.display_name}")
-        self.geometry("1000x640")
-        self.minsize(760, 520)
+        from .dpi import fit_window
+
+        fit_window(self, 1000, 640)
+        self.minsize(720, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         self._refs: list = []   # PhotoImage-Referenzen gegen GC
@@ -134,7 +138,7 @@ class PreviewDialog(tk.Toplevel):
         if not self.record.photo_path:
             # Karte ohne Foto trotzdem zeigen
             karte = render_side(self.layout, "front", self.record.person, None,
-                                dpi=VORSCHAU_DPI, scale=0.5)
+                                dpi=VORSCHAU_DPI, scale=0.5, logo=self._logo)
             self._zeige(self.card_label, fit_image(karte, 420, 300))
             return
         (off_x, off_y), zoom = self._werte()
@@ -152,7 +156,8 @@ class PreviewDialog(tk.Toplevel):
         if ergebnis.image is not None:
             self._zeige(self.crop_label, fit_image(ergebnis.image, 300, 420))
             karte = render_side(self.layout, "front", self.record.person,
-                                ergebnis.image, dpi=VORSCHAU_DPI, scale=0.5)
+                                ergebnis.image, dpi=VORSCHAU_DPI, scale=0.5,
+                                logo=self._logo)
             self._zeige(self.card_label, fit_image(karte, 420, 300))
             self.status.configure(
                 text=f"{ergebnis.status}: {ergebnis.message}")

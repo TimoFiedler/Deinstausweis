@@ -95,3 +95,26 @@ def parse_geometry(value: str) -> tuple[int, int, int, int] | None:
     if width < 200 or height < 150:      # unplausibel klein -> verwerfen
         return None
     return width, height, int(x), int(y)
+
+
+def clamp_to_screen(screen_w: int, screen_h: int, width: int, height: int,
+                    reserve_w: int = 40, reserve_h: int = 90) -> tuple[int, int]:
+    """Begrenzt eine Fenstergröße auf den Bildschirm (Taskleiste/Titelzeile).
+
+    Reine Rechnung ohne tkinter – so testbar. Die Reserve berücksichtigt
+    Titelzeile und Taskleiste, damit auch 1366×768 vollständig bedienbar bleibt.
+    """
+    max_w = max(600, int(screen_w) - int(reserve_w))
+    max_h = max(400, int(screen_h) - int(reserve_h))
+    return min(int(width), max_w), min(int(height), max_h)
+
+
+def fit_window(root, width: int, height: int) -> None:
+    """Setzt eine Startgröße, die auf jeden Bildschirm vollständig sichtbar ist."""
+    try:
+        screen_w = root.winfo_screenwidth()
+        screen_h = root.winfo_screenheight()
+    except Exception:
+        screen_w, screen_h = 1280, 800
+    w, h = clamp_to_screen(screen_w, screen_h, width, height)
+    root.geometry(f"{w}x{h}")

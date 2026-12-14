@@ -128,16 +128,37 @@ def _hex_to_rgb(color: str, default=(0, 0, 0)) -> tuple[int, int, int]:
 
 def wrap_text(text: str, font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
               max_width: int, wrap: bool) -> list[str]:
-    """Zeilenumbruch nach Worten (max_width in Pixeln)."""
+    """Zeilenumbruch nach Worten (max_width in Pixeln).
+
+    Lange Einzelwörter, die nicht in eine Zeile passen, werden hart
+    umgebrochen – die Schriftgröße bleibt dabei unverändert.
+    """
     if not text:
         return []
     lines: list[str] = []
     for paragraph in text.split("\n"):
-        if not wrap or font.getlength(paragraph) <= max_width:
+        if not wrap:
             lines.append(paragraph)
+            continue
+        if not paragraph:
+            lines.append("")
             continue
         current = ""
         for word in paragraph.split(" "):
+            if font.getlength(word) > max_width:
+                # Wort passt nicht in eine Zeile: hart umbrechen
+                if current:
+                    lines.append(current)
+                    current = ""
+                teil = ""
+                for zeichen in word:
+                    if not teil or font.getlength(teil + zeichen) <= max_width:
+                        teil += zeichen
+                    else:
+                        lines.append(teil)
+                        teil = zeichen
+                current = teil
+                continue
             candidate = f"{current} {word}".strip()
             if font.getlength(candidate) <= max_width or not current:
                 current = candidate
@@ -161,9 +182,10 @@ def _resolve_text(element: LayoutElement, person: Person | None) -> str:
     return element.text
 
 
-def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int) -> None:
+def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int,
+                y_offset_px: int = 0) -> None:
     x0 = mm_to_px(element.x_mm, dpi)
-    y0 = mm_to_px(element.y_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi) + y_offset_px
     x1 = x0 + mm_to_px(element.w_mm, dpi)
     y1 = y0 + mm_to_px(element.h_mm, dpi)
     fill = _hex_to_rgb(element.fill) if element.fill else None
@@ -192,8 +214,68 @@ def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int) -> 
         draw.rectangle([x0, y0, x1, y1], fill=fill, outline=outline, width=width)
 
 
+def _is_wahrwert(value: str) -> bool:
+    """Werte, die als 'gesetzt' gelten (1, wahr, x, ja …)."""
+    return value.strip().casefold() in {
+        "1", "1.0", "true", "wahr", "x", "ja", "j", "+", "yes", "on",
+        "✓", "☑", "gekreuzt", "gesetzt",
+    }
+
+
+LISTEN_FELDER = ("flex_items", "kuerzel", "kuerzel_klartext")
+
+
+def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
+    """Ist das Kreuz/Kästchen gesetzt?
+
+    Binding über ``element.field``:
+    - leer: statisch – gesetzt, wenn ``extra['checked']`` wahr ist
+    - Listenfeld (flex_items/kuerzel/kuerzel_klartext): gesetzt, wenn
+      ``extra['schluessel']`` (Ersatz: ``text``) in der Liste steht –
+      Ersatz: gleichnamige Extras-Spalte (z. B. 0/1-Spalte)
+    - sonst (z. B. ``extras.<Spaltenname>``): gesetzt, wenn der Wert
+      wahrhaftig ist (1/wahr/x/ja …)
+    """
+    feld = (element.field or "").strip()
+    if not feld:
+        return _is_wahrwert(str(element.extra.get("checked", "")))
+    if person is None:
+        return False
+    schluessel = str(element.extra.get("schluessel", "")).strip() or element.text.strip()
+    if feld in LISTEN_FELDER:
+        items = getattr(person, feld, []) or []
+        if schluessel and any(
+            str(s).strip().casefold() == schluessel.casefold() for s in items
+        ):
+            return True
+        return bool(schluessel) and _is_wahrwert(str(person.extras.get(schluessel, "")))
+    return _is_wahrwert(person.field_value(feld))
+
+
+def _zusatzhoehe_px(element: LayoutElement, person: Person | None, dpi: int) -> int:
+    """Zusätzliche Höhe in px, die der Text UNTER sein Element hinaus braucht.
+
+    Der Text wird umgebrochen, aber nie verkleinert. Braucht er mehr Platz
+    als seine Box, rückt der folgende Inhalt nach unten (Fluss-Prinzip).
+    """
+    text = _resolve_text(element, person)
+    if not text:
+        return 0
+    pad = mm_to_px(element.padding_mm, dpi)
+    box_w = max(1, mm_to_px(element.w_mm, dpi) - 2 * pad)
+    box_h = max(1, mm_to_px(element.h_mm, dpi) - 2 * pad)
+    font = get_font(element.font_family, element.font_size_pt,
+                    element.bold, element.italic, dpi)
+    lines = wrap_text(text, font, box_w, element.wrap)
+    if not lines:
+        return 0
+    line_h = int(round((font.size if hasattr(font, "size") else 12) * element.line_spacing))
+    return max(0, line_h * len(lines) - box_h)
+
+
 def _draw_text_element(
-    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int
+    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int,
+    y_offset_px: int = 0,
 ) -> None:
     text = _resolve_text(element, person)
     if not text:
@@ -202,7 +284,7 @@ def _draw_text_element(
 
     pad = mm_to_px(element.padding_mm, dpi)
     x0 = mm_to_px(element.x_mm, dpi) + pad
-    y0 = mm_to_px(element.y_mm, dpi) + pad
+    y0 = mm_to_px(element.y_mm, dpi) + pad + y_offset_px
     box_w = max(1, mm_to_px(element.w_mm, dpi) - 2 * pad)
     box_h = max(1, mm_to_px(element.h_mm, dpi) - 2 * pad)
 
@@ -214,10 +296,11 @@ def _draw_text_element(
     line_h = int(round((font.size if hasattr(font, "size") else 12) * element.line_spacing))
     total_h = line_h * len(lines)
 
-    # Vertikale Ausrichtung
-    if element.valign == "middle":
+    # Vertikale Ausrichtung; überlaufende Blöcke beginnen oben und
+    # schieben den folgenden Inhalt nach unten (statt Schrift zu verkleinern).
+    if total_h <= box_h and element.valign == "middle":
         y = y0 + max(0, (box_h - total_h) // 2)
-    elif element.valign == "bottom":
+    elif total_h <= box_h and element.valign == "bottom":
         y = y0 + max(0, box_h - total_h)
     else:
         y = y0
@@ -235,11 +318,55 @@ def _draw_text_element(
         y += line_h
 
 
+def _draw_kreuz_element(
+    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int,
+    y_offset_px: int = 0,
+) -> None:
+    """Kästchen/Berechtigungskreuz: Rahmen plus Marke, wenn gesetzt."""
+    x0 = mm_to_px(element.x_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi) + y_offset_px
+    x1 = x0 + mm_to_px(element.w_mm, dpi)
+    y1 = y0 + mm_to_px(element.h_mm, dpi)
+    draw = ImageDraw.Draw(canvas)
+    farbe = _hex_to_rgb(element.border_color or element.color or "#000000")
+    staerke = max(1, mm_to_px(element.border_width_mm or 0.3, dpi))
+    fill = _hex_to_rgb(element.fill) if element.fill else None
+    radius = mm_to_px(element.corner_radius_mm, dpi) if element.corner_radius_mm else 0
+    if radius > 0 and x1 - x0 > 2 * radius and y1 - y0 > 2 * radius:
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=radius,
+                               fill=fill, outline=farbe, width=staerke)
+    else:
+        draw.rectangle([x0, y0, x1, y1], fill=fill, outline=farbe, width=staerke)
+
+    if not _kreuz_gesetzt(element, person):
+        return
+    marke = str(element.extra.get("marke", "kreuz")).strip().casefold()
+    marke_farbe = _hex_to_rgb(element.color) if element.color else farbe
+    ein = max(2, int(min(x1 - x0, y1 - y0) * 0.22))
+    dicke = max(staerke + 1, 2)
+    if marke == "punkt":
+        r = max(1, (min(x1 - x0, y1 - y0) - 2 * ein) // 2)
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=marke_farbe)
+    elif marke == "haken":
+        draw.line(
+            [(x0 + ein, y0 + (y1 - y0) // 2),
+             (x0 + (x1 - x0) // 3, y1 - ein),
+             (x1 - ein, y0 + ein)],
+            fill=marke_farbe, width=dicke, joint="curve")
+    else:  # 'kreuz' (Standard)
+        draw.line([(x0 + ein, y0 + ein), (x1 - ein, y1 - ein)],
+                  fill=marke_farbe, width=dicke)
+        draw.line([(x0 + ein, y1 - ein), (x1 - ein, y0 + ein)],
+                  fill=marke_farbe, width=dicke)
+
+
 def _draw_photo_element(
-    canvas: Image.Image, element: LayoutElement, photo: Image.Image | None, dpi: int
+    canvas: Image.Image, element: LayoutElement, photo: Image.Image | None, dpi: int,
+    y_offset_px: int = 0,
 ) -> None:
     x0 = mm_to_px(element.x_mm, dpi)
-    y0 = mm_to_px(element.y_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi) + y_offset_px
     w = max(1, mm_to_px(element.w_mm, dpi))
     h = max(1, mm_to_px(element.h_mm, dpi))
 
@@ -261,22 +388,38 @@ def _draw_photo_element(
             draw.rectangle([x0, y0, x0 + w, y0 + h], outline=color, width=width)
 
 
-def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int) -> None:
+def _paste_contained(canvas: Image.Image, img: Image.Image,
+                     element: LayoutElement, dpi: int,
+                     y_offset_px: int = 0) -> None:
+    """Passt ein Bild in das Element ein (Seitenverhältnis erhalten, mittig)."""
+    w = max(1, mm_to_px(element.w_mm, dpi))
+    h = max(1, mm_to_px(element.h_mm, dpi))
+    scale = min(w / img.width, h / img.height)
+    new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+    img = img.resize(new_size, Image.Resampling.LANCZOS)
+    x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
+    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2 + y_offset_px
+    canvas.paste(img, (x, y), img)
+
+
+def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int,
+                        y_offset_px: int = 0) -> None:
     if not element.src:
         return
     try:
         img = Image.open(element.src).convert("RGBA")
     except Exception:
         return
-    w = max(1, mm_to_px(element.w_mm, dpi))
-    h = max(1, mm_to_px(element.h_mm, dpi))
-    # Seitenverhältnis erhalten, mittig einpassen (contain)
-    scale = min(w / img.width, h / img.height)
-    new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
-    img = img.resize(new_size, Image.Resampling.LANCZOS)
-    x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
-    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2
-    canvas.paste(img, (x, y), img)
+    _paste_contained(canvas, img, element, dpi, y_offset_px)
+
+
+def _draw_logo_element(canvas: Image.Image, element: LayoutElement,
+                       logo: Image.Image | None, dpi: int,
+                       y_offset_px: int = 0) -> None:
+    """Zeichnet das PROFIL-Logo (pro Profil eigenes Bild) in das Element."""
+    if logo is None:
+        return
+    _paste_contained(canvas, logo.convert("RGBA"), element, dpi, y_offset_px)
 
 
 # ---------------------------------------------------------------------------
@@ -290,25 +433,54 @@ def render_side(
     photo: Image.Image | None = None,
     dpi: int = 300,
     scale: float = 1.0,
+    logo: Image.Image | None = None,
 ) -> Image.Image:
-    """Rendert Vorder- ('front') oder Rückseite ('back') als PIL-Bild."""
+    """Rendert Vorder- ('front') oder Rückseite ('back') als PIL-Bild.
+
+    logo: optionales Profil-Logo – wird von Elementen des Typs 'logo' sowie
+    von Bild-Elementen mit der Quelle 'profil-logo' verwendet. So zeigt
+    dasselbe Layout je Profil das passende Logo (VLEXX, LÄNDERBAHN …).
+    """
     w_px = max(1, int(round(mm_to_px(layout.card.get("width_mm", 85.6), dpi) * scale)))
     h_px = max(1, int(round(mm_to_px(layout.card.get("height_mm", 53.98), dpi) * scale)))
     bg = _hex_to_rgb(layout.card.get("background", "#ffffff"), (255, 255, 255))
     canvas = Image.new("RGB", (w_px, h_px), bg)
 
     eff_dpi = int(round(dpi * scale))
-    for element in layout.elements(side):
-        if not element.visible:
-            continue
+    elements = [e for e in layout.elements(side) if e.visible]
+
+    # Zeilenumbruch-Prinzip: Der Text wird umgebrochen, aber nie verkleinert.
+    # Braucht ein Element mehr Höhe als seine Box, rückt ALLES darunter
+    # nach unten – pro Zeile (gleiche y-Position) zählt der größte Bedarf.
+    ueberlauf: dict[float, int] = {}
+    for e in elements:
+        if e.type in ("text", "field"):
+            zusatz = _zusatzhoehe_px(e, person, eff_dpi)
+            if zusatz > 0:
+                ueberlauf[e.y_mm] = max(ueberlauf.get(e.y_mm, 0), zusatz)
+    versatz: dict[float, int] = {}
+    kumuliert = 0
+    for y_mm in sorted({e.y_mm for e in elements}):
+        versatz[y_mm] = kumuliert
+        kumuliert += ueberlauf.get(y_mm, 0)
+
+    for element in elements:
+        off = versatz[element.y_mm]
         if element.type == "photo":
-            _draw_photo_element(canvas, element, photo, eff_dpi)
+            _draw_photo_element(canvas, element, photo, eff_dpi, off)
         elif element.type in ("text", "field"):
-            _draw_text_element(canvas, element, person, eff_dpi)
+            _draw_text_element(canvas, element, person, eff_dpi, off)
+        elif element.type == "kreuz":
+            _draw_kreuz_element(canvas, element, person, eff_dpi, off)
+        elif element.type == "logo":
+            _draw_logo_element(canvas, element, logo, eff_dpi, off)
         elif element.type == "image":
-            _draw_image_element(canvas, element, eff_dpi)
+            if element.src == "profil-logo":
+                _draw_logo_element(canvas, element, logo, eff_dpi, off)
+            else:
+                _draw_image_element(canvas, element, eff_dpi, off)
         else:
-            _draw_shape(ImageDraw.Draw(canvas), element, eff_dpi)
+            _draw_shape(ImageDraw.Draw(canvas), element, eff_dpi, off)
     return canvas
 
 
