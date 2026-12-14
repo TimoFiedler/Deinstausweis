@@ -379,7 +379,7 @@ class SettingsDialog(tk.Toplevel):
             self.col_vars[key] = var
             ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True)
 
-    # --- Berechtigungen -------------------------------------------------
+    # --- Berechtigungen (mit Excel-Live-Vorschau) -----------------------
     def _excel_spalten(self) -> tuple:
         """Spaltenköpfe der zuletzt gewählten Mitarbeiter.xlsx (für Auswahlfelder)."""
         try:
@@ -397,50 +397,144 @@ class SettingsDialog(tk.Toplevel):
             return ()
 
     def _build_berechtigungen(self) -> None:
-        """Tabelle: welche Berechtigung kommt aus welcher Spalte (gesetzt/nicht)."""
+        """Zuordnungstabelle mit Excel-Live-Vorschau (Spalten/Werte auswählen)."""
         frame = self._neue_seite(
             "Berechtigungen", "Berechtigungen zuordnen",
-            "Hier legen Sie fest, aus welcher Excel-Spalte jede Berechtigung "
-            "gelesen wird und welche Zellwerte sie als gesetzt bzw. nicht gesetzt "
-            "markieren. Gesetzte Berechtigungen steuern die Kreuz-Elemente auf "
-            "der Rückseite – pro Person passend zu ihren Daten.")
+            "Legen Sie fest, aus welcher Excel-Spalte jede Berechtigung gelesen "
+            "wird und welche Zellwerte „gesetzt“ bzw. „nicht gesetzt“ bedeuten. "
+            "Die Live-Vorschau zeigt die echten Daten – per Klick wählen Sie "
+            "Spalte und Werte aus und sehen sofort, wer welche Berechtigung hat.")
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True)
 
-        tree_frame = ttk.Frame(frame)
-        tree_frame.pack(fill="both", expand=True, pady=4)
+        # ---- links: Zuordnungstabelle + Wertezuordnung ----
+        links = ttk.Frame(body)
+        links.pack(side="left", fill="y")
+        tree_frame = ttk.Frame(links)
+        tree_frame.pack(fill="x")
         tree = ttk.Treeview(tree_frame, columns=("a", "b", "c", "d"),
-                            show="headings", height=8)
+                            show="headings", height=5)
         tree.heading("a", text="Berechtigung")
-        tree.heading("b", text="Excel-Spalte")
-        tree.heading("c", text="Gesetzt-Werte")
-        tree.heading("d", text="Nicht gesetzt-Werte")
-        tree.column("a", width=220)
-        tree.column("b", width=150)
-        tree.column("c", width=120)
-        tree.column("d", width=130)
+        tree.heading("b", text="Spalte")
+        tree.heading("c", text="gesetzt")
+        tree.heading("d", text="nicht gesetzt")
+        tree.column("a", width=140)
+        tree.column("b", width=85)
+        tree.column("c", width=70)
+        tree.column("d", width=85)
         scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
-        tree.pack(side="left", fill="both", expand=True)
+        tree.pack(side="left", fill="x")
         scroll.pack(side="left", fill="y")
 
-        edit = ttk.Frame(frame)
-        edit.pack(fill="x", pady=2)
-        var_name = tk.StringVar()
-        var_spalte = tk.StringVar()
-        var_gesetzt = tk.StringVar()
-        var_nicht = tk.StringVar()
-        ttk.Label(edit, text="Berechtigung:").pack(side="left")
-        ttk.Entry(edit, textvariable=var_name, width=26).pack(side="left", padx=2)
-        ttk.Label(edit, text="Excel-Spalte:").pack(side="left")
+        edit = ttk.Frame(links)
+        edit.pack(fill="x", pady=(6, 2))
+        self._b_var_name = tk.StringVar()
+        self._b_var_spalte = tk.StringVar()
+        self._b_var_gesetzt = tk.StringVar()
+        self._b_var_nicht = tk.StringVar()
+        ttk.Label(edit, text="Berechtigung:").grid(row=0, column=0, sticky="w", pady=1)
+        ttk.Entry(edit, textvariable=self._b_var_name, width=32).grid(row=0, column=1, sticky="we", pady=1)
+        ttk.Label(edit, text="Excel-Spalte:").grid(row=1, column=0, sticky="w", pady=1)
         self._berecht_spalten_box = ttk.Combobox(
-            edit, textvariable=var_spalte, width=18, values=self._excel_spalten())
-        self._berecht_spalten_box.pack(side="left", padx=2)
-        edit2 = ttk.Frame(frame)
-        edit2.pack(fill="x", pady=2)
-        ttk.Label(edit2, text="gesetzt-Werte:").pack(side="left")
-        ttk.Entry(edit2, textvariable=var_gesetzt, width=14).pack(side="left", padx=2)
-        ttk.Label(edit2, text="nicht gesetzt-Werte:").pack(side="left")
-        ttk.Entry(edit2, textvariable=var_nicht, width=14).pack(side="left", padx=2)
+            edit, textvariable=self._b_var_spalte, width=30)
+        self._berecht_spalten_box.grid(row=1, column=1, sticky="we", pady=1)
+        ttk.Label(edit, text="gesetzt-Werte:").grid(row=2, column=0, sticky="w", pady=1)
+        ttk.Entry(edit, textvariable=self._b_var_gesetzt, width=32).grid(row=2, column=1, sticky="we", pady=1)
+        ttk.Label(edit, text="nicht gesetzt:").grid(row=3, column=0, sticky="w", pady=1)
+        ttk.Entry(edit, textvariable=self._b_var_nicht, width=32).grid(row=3, column=1, sticky="we", pady=1)
+        edit.columnconfigure(1, weight=1)
 
+        btns = ttk.Frame(links)
+        btns.pack(fill="x", pady=2)
+        ttk.Button(btns, text="Hinzufügen/Ändern",
+                   command=self._berecht_speichern).pack(side="left")
+        ttk.Button(btns, text="Entfernen",
+                   command=self._berecht_entfernen).pack(side="left", padx=6)
+
+        ttk.Separator(links, orient="horizontal").pack(fill="x", pady=6)
+        self._werte_label = ttk.Label(links, text="Werte der gewählten Spalte:")
+        self._werte_label.pack(anchor="w")
+        w_frame = ttk.Frame(links)
+        w_frame.pack(fill="x")
+        self._werte_tree = ttk.Treeview(w_frame, columns=("w", "n", "b"),
+                                        show="headings", height=5)
+        self._werte_tree.heading("w", text="Wert")
+        self._werte_tree.heading("n", text="Anzahl")
+        self._werte_tree.heading("b", text="Bedeutung")
+        self._werte_tree.column("w", width=120)
+        self._werte_tree.column("n", width=55, anchor="center")
+        self._werte_tree.column("b", width=150)
+        wscroll = ttk.Scrollbar(w_frame, orient="vertical", command=self._werte_tree.yview)
+        self._werte_tree.configure(yscrollcommand=wscroll.set)
+        self._werte_tree.pack(side="left", fill="x")
+        wscroll.pack(side="left", fill="y")
+
+        wbtns = ttk.Frame(links)
+        wbtns.pack(fill="x", pady=2)
+        ttk.Button(wbtns, text="als gesetzt",
+                   command=lambda: self._werte_markieren("gesetzt")).pack(side="left")
+        ttk.Button(wbtns, text="als nicht gesetzt",
+                   command=lambda: self._werte_markieren("nicht")).pack(side="left", padx=4)
+        ttk.Button(wbtns, text="Standard",
+                   command=lambda: self._werte_markieren("standard")).pack(side="left")
+        ttk.Label(links, text="Mehrfachauswahl möglich. „Standard“ = nicht gelistet: "
+                              "dann gelten 1/wahr/x/ja … als gesetzt.",
+                  wraplength=330).pack(anchor="w", pady=(2, 0))
+
+        # ---- rechts: Excel-Live-Vorschau ----
+        rechts = ttk.Frame(body)
+        rechts.pack(side="left", fill="both", expand=True, padx=(14, 0))
+        kopfzeile = ttk.Frame(rechts)
+        kopfzeile.pack(fill="x")
+        ui = resolve_ui(self.settings)
+        groesse = int(ui.get("font_size", 10))
+        ttk.Label(kopfzeile, text="Excel-Live-Vorschau",
+                  font=(str(ui.get("font_family", "Segoe UI")), groesse + 1, "bold")
+                  ).pack(side="left")
+        self._vorschau_info = ttk.Label(kopfzeile, text="")
+        self._vorschau_info.pack(side="right")
+
+        toolbar = ttk.Frame(rechts)
+        toolbar.pack(fill="x", pady=(4, 4))
+        ttk.Button(toolbar, text="Datei wählen …",
+                   command=self._vorschau_datei).pack(side="left")
+        ttk.Button(toolbar, text="Aktualisieren",
+                   command=self._vorschau_aktualisieren).pack(side="left", padx=4)
+        ttk.Label(toolbar, text="Blatt:").pack(side="left", padx=(10, 2))
+        self._blatt_var = tk.StringVar()
+        self._blatt_box = ttk.Combobox(toolbar, textvariable=self._blatt_var,
+                                       state="readonly", width=16)
+        self._blatt_box.pack(side="left")
+        self._blatt_box.bind("<<ComboboxSelected>>",
+                             lambda e: self._vorschau_aktualisieren())
+
+        v_frame = ttk.Frame(rechts)
+        v_frame.pack(fill="both", expand=True)
+        self._vorschau_tree = ttk.Treeview(v_frame, show="headings", height=11)
+        vscroll_y = ttk.Scrollbar(v_frame, orient="vertical",
+                                  command=self._vorschau_tree.yview)
+        self._vorschau_tree.configure(yscrollcommand=vscroll_y.set)
+        self._vorschau_tree.pack(side="left", fill="both", expand=True)
+        vscroll_y.pack(side="left", fill="y")
+        vscroll_x = ttk.Scrollbar(rechts, orient="horizontal",
+                                  command=self._vorschau_tree.xview)
+        self._vorschau_tree.configure(xscrollcommand=vscroll_x.set)
+        vscroll_x.pack(fill="x")
+        self._vorschau_tree.tag_configure("gesetzt", background="#E7F6EC")
+
+        self._ergebnis_label = ttk.Label(
+            rechts, wraplength=440,
+            text="Links eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat.")
+        self._ergebnis_label.pack(anchor="w", pady=(4, 0))
+
+        ttk.Label(frame, text="Tipp: Spalte und Werte über die Vorschau auswählen "
+                              "und mit „als gesetzt“/„als nicht gesetzt“ zuordnen. "
+                              "Gesetzte Berechtigungen steuern die Kreuz-Elemente auf "
+                              "der Rückseite (Feld „flex_items“, Schlüssel = Name).",
+                  wraplength=880).pack(anchor="w", pady=(8, 0))
+
+        # ---- Logik ----
         source = self.settings.berechtigungen
 
         def refresh() -> None:
@@ -450,54 +544,208 @@ class SettingsDialog(tk.Toplevel):
                     eintrag.get("name", ""), eintrag.get("spalte", ""),
                     eintrag.get("gesetzt", ""), eintrag.get("nicht_gesetzt", "")))
 
-        def add() -> None:
-            name = var_name.get().strip()
-            if not name:
-                return
-            eintrag = {
-                "name": name,
-                "spalte": var_spalte.get().strip(),
-                "gesetzt": var_gesetzt.get().strip(),
-                "nicht_gesetzt": var_nicht.get().strip(),
-            }
-            for i, alt in enumerate(source):
-                if str(alt.get("name", "")).strip().casefold() == name.casefold():
-                    source[i] = eintrag
-                    break
-            else:
-                source.append(eintrag)
-            refresh()
-
-        def remove() -> None:
-            for item in tree.selection():
-                werte = tree.item(item, "values")
-                name = str(werte[0])
-                source[:] = [b for b in source
-                             if str(b.get("name", "")).strip() != name]
-            refresh()
-
         def on_select(_event=None) -> None:
-            selection = tree.selection()
-            if selection:
-                werte = tree.item(selection[0], "values")
-                var_name.set(werte[0])
-                var_spalte.set(werte[1])
-                var_gesetzt.set(werte[2])
-                var_nicht.set(werte[3])
+            eintrag = self._berecht_auswahl()
+            if eintrag is not None:
+                self._b_var_name.set(eintrag.get("name", ""))
+                self._b_var_spalte.set(eintrag.get("spalte", ""))
+                self._b_var_gesetzt.set(eintrag.get("gesetzt", ""))
+                self._b_var_nicht.set(eintrag.get("nicht_gesetzt", ""))
+            self._vorschau_aktualisieren()
 
         tree.bind("<<TreeviewSelect>>", on_select)
-        ttk.Button(edit2, text="Hinzufügen/Ändern", command=add).pack(side="left", padx=2)
-        ttk.Button(edit2, text="Entfernen", command=remove).pack(side="left", padx=2)
-        ttk.Button(edit2, text="Spalten aus Excel",
-                   command=lambda: self._berecht_spalten_box.configure(
-                       values=self._excel_spalten())).pack(side="left", padx=2)
-        ttk.Label(frame, text="Werte kommagetrennt, z. B. „1, x, ja“. Leer = Standard "
-                              "(1/wahr/x/ja …). Nicht-gesetzt-Werte haben Vorrang.",
-                  wraplength=560).pack(anchor="w", pady=(6, 4))
-
         self.berecht_tree = tree
         self._berecht_refresh = refresh
+        self._vorschau_blaetter = []
+        self._vorschau_pfad = ""
+        self._vorschau_laden()
         refresh()
+
+    # --- Berechtigungen: Datenzugriff ----------------------------------
+    def _berecht_auswahl(self):
+        """Der Datensatz (dict) der in der Liste ausgewählten Berechtigung."""
+        sel = self.berecht_tree.selection()
+        if not sel:
+            return None
+        name = str(self.berecht_tree.item(sel[0], "values")[0])
+        for eintrag in self.settings.berechtigungen:
+            if str(eintrag.get("name", "")).strip() == name:
+                return eintrag
+        return None
+
+    def _berecht_speichern(self) -> None:
+        name = self._b_var_name.get().strip()
+        if not name:
+            return
+        source = self.settings.berechtigungen
+        eintrag = {
+            "name": name,
+            "spalte": self._b_var_spalte.get().strip(),
+            "gesetzt": self._b_var_gesetzt.get().strip(),
+            "nicht_gesetzt": self._b_var_nicht.get().strip(),
+        }
+        for i, alt in enumerate(source):
+            if str(alt.get("name", "")).strip().casefold() == name.casefold():
+                source[i] = eintrag
+                break
+        else:
+            source.append(eintrag)
+        self._berecht_refresh()
+        self._vorschau_aktualisieren()
+
+    def _berecht_entfernen(self) -> None:
+        source = self.settings.berechtigungen
+        for item in self.berecht_tree.selection():
+            name = str(self.berecht_tree.item(item, "values")[0])
+            source[:] = [b for b in source
+                         if str(b.get("name", "")).strip() != name]
+        self._berecht_refresh()
+        self._vorschau_aktualisieren()
+
+    # --- Berechtigungen: Excel-Vorschau --------------------------------
+    def _vorschau_datei(self) -> None:
+        pfad = filedialog.askopenfilename(
+            parent=self, title="Mitarbeiter.xlsx wählen",
+            filetypes=[("Excel-Dateien", "*.xlsx *.xlsm"), ("Alle Dateien", "*.*")])
+        if pfad:
+            self.settings.data["last_excel_path"] = pfad
+            self._vorschau_laden()
+
+    def _vorschau_laden(self, pfad: str = "") -> None:
+        from ..excel_parser import lese_vorschau
+
+        pfad = pfad or str(self.settings.get("last_excel_path", "") or "")
+        self._vorschau_blaetter = []
+        self._vorschau_pfad = ""
+        if pfad and Path(pfad).is_file():
+            try:
+                self._vorschau_blaetter = lese_vorschau(pfad)
+                self._vorschau_pfad = pfad
+            except Exception:
+                self._vorschau_blaetter = []
+        namen = [b[0] for b in self._vorschau_blaetter]
+        self._blatt_box.configure(values=namen)
+        if namen:
+            self._blatt_var.set(namen[0])
+        self._vorschau_aktualisieren()
+
+    def _vorschau_daten(self) -> tuple[list[str], list[list[str]]]:
+        for name, kopf, zeilen in self._vorschau_blaetter:
+            if name == self._blatt_var.get():
+                return kopf, zeilen
+        if self._vorschau_blaetter:
+            return self._vorschau_blaetter[0][1], self._vorschau_blaetter[0][2]
+        return [], []
+
+    def _vorschau_aktualisieren(self) -> None:
+        """Vorschau neu zeichnen: alle Spalten + Ergebnis der Auswahl."""
+        from ..excel_parser import spalte_index, wert_ist_gesetzt
+
+        tree = self._vorschau_tree
+        tree.delete(*tree.get_children())
+        kopf, zeilen = self._vorschau_daten()
+        eintrag = self._berecht_auswahl()
+        name = str(eintrag.get("name", "")) if eintrag else ""
+        spalte = str(eintrag.get("spalte", "") or "").strip() if eintrag else ""
+
+        tree.configure(columns=("res",) + tuple(f"c{i}" for i in range(len(kopf))))
+        kurz = (name[:18] + "…") if len(name) > 18 else name
+        tree.heading("res", text=("✓ " + kurz) if kurz else "✓")
+        tree.column("res", width=52, anchor="center", stretch=False)
+        for i, k in enumerate(kopf):
+            tree.heading(f"c{i}", text=k or f"Spalte{i + 1}")
+            tree.column(f"c{i}", width=115)
+
+        idx = spalte_index(kopf, spalte) if spalte else None
+        if self._vorschau_pfad:
+            info = Path(self._vorschau_pfad).name
+            if eintrag is not None and spalte and idx is None:
+                info += f"  –  Spalte „{spalte}“ nicht gefunden!"
+            self._vorschau_info.configure(text=info)
+        else:
+            self._vorschau_info.configure(text="keine Excel-Datei geladen")
+
+        treffer = 0
+        for reihe in zeilen:
+            wert_zelle = reihe[idx] if (idx is not None and idx < len(reihe)) else ""
+            gesetzt = bool(eintrag) and idx is not None and wert_ist_gesetzt(wert_zelle, eintrag)
+            if gesetzt:
+                treffer += 1
+            tree.insert("", "end",
+                        values=("✓" if gesetzt else "",) + tuple(reihe),
+                        tags=("gesetzt",) if gesetzt else ())
+        if eintrag is not None:
+            self._ergebnis_label.configure(
+                text=f"„{name}“ ist bei {treffer} von {len(zeilen)} angezeigten "
+                     f"Personen gesetzt.")
+        else:
+            self._ergebnis_label.configure(
+                text="Links eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat.")
+
+        # Spaltenauswahl an die Vorschau anpassen
+        angebot = sorted({str(k) for k in kopf if k} | {str(c) for c in self._excel_spalten() if c})
+        self._berecht_spalten_box.configure(values=angebot)
+        self._werte_fuellen()
+
+    # --- Berechtigungen: Werte zuordnen ---------------------------------
+    def _werte_fuellen(self) -> None:
+        """Werte der gewählten Spalte mit ihrer Bedeutung auflisten."""
+        from ..excel_parser import spalte_index, spaltenwerte, wert_ist_gesetzt
+
+        tree = self._werte_tree
+        tree.delete(*tree.get_children())
+        eintrag = self._berecht_auswahl()
+        if eintrag is None:
+            self._werte_label.configure(text="Werte der gewählten Spalte:")
+            return
+        spalte = str(eintrag.get("spalte", "") or "").strip()
+        kopf, zeilen = self._vorschau_daten()
+        idx = spalte_index(kopf, spalte) if spalte else None
+        self._werte_label.configure(text=f"Werte der Spalte „{spalte or '–'}“:")
+        if idx is None:
+            return
+        gesetzt_liste = {w.strip().casefold()
+                         for w in str(eintrag.get("gesetzt", "") or "").split(",") if w.strip()}
+        nicht_liste = {w.strip().casefold()
+                       for w in str(eintrag.get("nicht_gesetzt", "") or "").split(",") if w.strip()}
+        for wert, anzahl in spaltenwerte(zeilen, idx):
+            key = wert.casefold()
+            explizit = key in gesetzt_liste or key in nicht_liste
+            if wert_ist_gesetzt(wert, eintrag):
+                bedeutung = "gesetzt" if explizit else "gesetzt (Standard)"
+            else:
+                bedeutung = "nicht gesetzt" if explizit else "nicht gesetzt (Standard)"
+            tree.insert("", "end",
+                        values=(wert if wert else "(leer)", anzahl, bedeutung))
+
+    def _werte_markieren(self, modus: str) -> None:
+        """Markierte Werte „gesetzt“/„nicht gesetzt“/„Standard“ zuordnen."""
+        eintrag = self._berecht_auswahl()
+        if eintrag is None:
+            return
+        anzeige = [str(self._werte_tree.item(i, "values")[0])
+                   for i in self._werte_tree.selection()]
+        if not anzeige:
+            return
+        gesetzt = [w.strip() for w in str(eintrag.get("gesetzt", "") or "").split(",") if w.strip()]
+        nicht = [w.strip() for w in str(eintrag.get("nicht_gesetzt", "") or "").split(",") if w.strip()]
+        for zelle in anzeige:
+            wert = "" if zelle == "(leer)" else zelle
+            key = wert.casefold()
+            gesetzt = [w for w in gesetzt if w.casefold() != key]
+            nicht = [w for w in nicht if w.casefold() != key]
+            if not wert:
+                continue
+            if modus == "gesetzt":
+                gesetzt.append(wert)
+            elif modus == "nicht":
+                nicht.append(wert)
+        eintrag["gesetzt"] = ", ".join(gesetzt)
+        eintrag["nicht_gesetzt"] = ", ".join(nicht)
+        self._b_var_gesetzt.set(eintrag["gesetzt"])
+        self._b_var_nicht.set(eintrag["nicht_gesetzt"])
+        self._berecht_refresh()
+        self._vorschau_aktualisieren()
 
     # --- Ausgabe --------------------------------------------------------
     def _build_output(self) -> None:
