@@ -115,10 +115,24 @@ Berechtigung legen Sie fest:
 | **Gesetzt-Werte** | Welche Zellwerte „gesetzt“ bedeuten – kommagetrennt, z. B. `1, x, ja`. Leer = Standard (`1/wahr/x/ja/✓ …`). |
 | **Nicht gesetzt-Werte** | Welche Zellwerte „nicht gesetzt“ bedeuten (z. B. `nein, 0`) – diese haben Vorrang. |
 
-Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten
-(Button „Spalten aus Excel“). So funktioniert es auch mit Spalten wie
+Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten.
+So funktioniert es auch mit Spalten wie
 „EBO64a“ oder „Notdienst Ril 423“ mit eigenen Wertelisten (z. B. „ja/nein“)
 zuverlässig – ohne dass die Kreuze „geraten“ werden.
+
+**Excel-Live-Vorschau:** Rechts neben der Tabelle zeigt die Seite die echten
+Daten Ihrer Mitarbeiter.xlsx (Datei wählen, Blatt wählen). So arbeiten Sie
+schnell und sicher:
+
+1. In der Zuordnungstabelle eine Berechtigung auswählen (oder neu anlegen).
+2. In der Vorschau die passende **Spalte** finden und im Feld „Excel-Spalte“
+   eintragen (Auswahlfeld zeigt alle Spalten der Vorschau).
+3. In der **Werteliste** links die vorkommenden Zellwerte sehen und per Knopf
+   zuordnen: **„als gesetzt“**, **„als nicht gesetzt“** oder **„Standard“**
+   (Mehrfachauswahl möglich). „Standard“ bedeutet: nicht gelistet – dann
+   gelten die üblichen Werte (1/wahr/x/ja …) als gesetzt.
+4. Die Spalte **„✓“ in der Vorschau** zeigt sofort, **wer welche
+   Berechtigung hat** – noch bevor Sie die Ausweis erzeugen.
 
 Der Zustand wird zusätzlich pro Kreuz-Element konfiguriert (Eigenschaften im
 Konfigurator):
@@ -138,6 +152,12 @@ gelesen, trägt sie genau diesen Namen in `flex_items` ein – das Beispiel
 funktioniert dann ohne weitere Anpassung. Wer eine feste Excel-Spalte binden
 möchte, nimmt `extras.<Spaltenname>` – die Spaltennamen der zuletzt
 gewählten Mitarbeiter.xlsx werden im Auswahlfeld direkt angeboten.
+
+> **Die Rückseite zeigt Texte, aber keine Kästchen?** Dann enthält das
+> verwendete **Layout keine Kreuz-Elemente** – die Kästchen sind eigene
+> Elemente. Über „Hinzufügen → Kreuz (Berechtigung)“ links neben jede
+> Textzeile legen (Feld `flex_items`, **Schlüssel = Text der Zeile**), oder
+> ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
 
 ### Zeilenumbruch
 

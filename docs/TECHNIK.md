@@ -203,7 +203,13 @@ oder statisch (`extra.checked`) folgt. Die **Berechtigungs-Zuordnung**
 Einstellungen) wird beim Einlesen per
 `wende_berechtigungen_an` ausgewertet: benannte Spaltenwerte (gesetzt /
 nicht gesetzt) landen unter dem Berechtigungsnamen in `flex_items` bzw.
-`extras`. Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
+`extras`. Die Entscheidung „gesetzt“ trifft zentral `wert_ist_gesetzt`
+(Vorrang: nicht-gesetzt-Liste, dann gesetzt-Liste, sonst Standard
+1/wahr/x/ja …) – dieselbe Funktion wertet die **Excel-Live-Vorschau** der
+Einstellungs-Seite aus (`lese_vorschau`, `spalte_index`, `spaltenwerte` in
+`excel_parser.py`), sodass Vorschau und Ausgabe immer übereinstimmen. Die
+Kreuz-Schlüssel-Suche ist tolerant (Groß/Klein, Leerzeichen, Umlaute –
+„Führraum“ ≡ „Fuehrraum“). Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
 (`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
 Referenz – Positionen auf diesen Abständen rasten ein und werden als
 Hilfslinien mit Wert angezeigt. Zeilenumbruch-Prinzip: Texte werden

@@ -77,6 +77,53 @@ einem 8-Kern-PC steht aus (siehe offene Punkte).
 - [ ] **Performance auf Mehrkern-PCs**: Trend begründet (cv2 nutzt wenige
   Kerne intern), Messung auf 8+ Kernen fehlt (Sandbox hat 2).
 
+## Nachtrag v1.9.0 (2026-12-14)
+
+**Beauftragt:** „Er setzt keine Hacken – fixe das“ (mit `Back.pdf`) plus
+Excel-Live-Vorschau in den Einstellungen: Spalten aktiv auswählen, Werte als
+gesetzt/nicht gesetzt zuordnen, daraus erkennen, wer welche Berechtigung hat.
+
+### Analyse „keine Hacken“
+
+- Das mitgelieferte Layout (`Vlexx1.json`) enthält auf der Rückseite **11
+  Elemente, aber keine einzige „Kreuz (Berechtigung)“-Komponente** – nur die
+  Textzeilen und die Fußzeile. Kästchen sind eigene Layout-Elemente; ohne sie
+  kann die Anwendung nichts anhaken (die Texte selbst erscheinen korrekt).
+- **Behoben:** Korrigierte Datei `Vlexx1.json` erzeugt (die 6 Kästchen aus
+  `examples/layout_vlexx.json` passend zu den Zeilen ergänzt). Sichtprobe:
+  Kästchen erscheinen, Marken sitzen bei genau den Personen/Berechtigungen,
+  die als gesetzt erkannt werden (Pixel-Prüfung je Kästchen).
+- Zusätzlich: Kreuz-Schlüssel-Suche ist jetzt tolerant (Groß/Klein,
+  Leerzeichen, Umlaute) – Namensabweichungen zwischen Layout-Schlüssel und
+  Excel-Werten führen nicht mehr zu leeren Kästchen.
+
+### Neu: Excel-Live-Vorschau
+
+Seite „Berechtigungen“ zeigt rechts die echten Daten der Mitarbeiter.xlsx
+(Datei/Blatt wählen), links die Werteliste der gewählten Spalte. Zellwerte
+werden per Klick „gesetzt“/„nicht gesetzt“/„Standard“ zugeordnet; die Spalte
+„✓“ zeigt live, wer welche Berechtigung hat. Ausgewertet wird mit derselben
+Funktion wie beim Einlesen (`wert_ist_gesetzt`) – Vorschau = Ergebnis.
+
+### Prüfungen
+
+222 automatische Tests (neu u. a. `wert_ist_gesetzt`, `spalte_index`,
+`spaltenwerte`, `lese_vorschau`, normalisierte Kreuz-Schlüssel), ruff/mypy
+sauber, Self-Test **25/25**, Sichtprobe des korrigierten Layouts (Bild +
+Pixel-Nachweis der Marken).
+
+### Offene Punkte
+
+1. **Bitte selbst kontrollieren:** In der Live-Vorschau die echte
+   Mitarbeiter.xlsx laden und prüfen, ob alle Zeilen/Spalten wie erwartet
+   erscheinen und die „✓“-Spalte die richtigen Personen markiert. Die echte
+   Datei wurde von uns nie gesehen.
+2. **Das eigene Layout austauschen:** Die korrigierte `Vlexx1.json` (mit
+   Kästchen) im Layout-Konfigurator importieren bzw. die Kästchen wie im
+   Handbuch nachlegen – die aktuelle eigene Datei enthält keine.
+3. Manueller Windows-Sichttest der neuen Seite (Vorschau-Breite,
+   Mehrfachauswahl der Werte, DPI 150 %).
+
 ## Nachtrag v1.8.0 (2026-12-14)
 
 **Beauftragt:** Einstellungen aufräumen – „Allgemein“ bleibt, „Oberfläche“ wird
