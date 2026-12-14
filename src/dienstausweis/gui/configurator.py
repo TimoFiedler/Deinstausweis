@@ -23,6 +23,7 @@ from ..profiles_io import export_layout, import_layout, save_profile
 from ..rendering import _is_wahrwert as _ist_wahr
 from ..rendering import available_font_families, render_side
 from .common import ColorButton, LabeledEntry, mm_to_px_str
+from .guides import abstands_hinweise, nachbar_kanten, referenz_abstaende, schnapp_achse
 
 CARD_PRESETS = {
     "CR80 (85,6 x 53,98 mm)": (85.6, 53.98),
@@ -62,6 +63,7 @@ class LayoutConfigurator(tk.Toplevel):
             self._profil_logo = None
         self._drag_start = None
         self._drag_pushed = False
+        self._drag_hinweise: list = []   # Canva-Abstandshilfen während des Ziehens
         self._photo_ref = None      # Referenz gegen Garbage-Collection
         self._sample_photo = None
         # Undo/Redo (Snapshot-basiert) und Raster/Einrasten
@@ -414,6 +416,22 @@ class LayoutConfigurator(tk.Toplevel):
             self.canvas.create_rectangle(x0, y0, x1, y1, outline="#cc0000", width=2,
                                          dash=(4, 2))
 
+        # Canva-Abstandshilfen: Linien mit Wert zwischen den Elementen
+        for h in self._drag_hinweise:
+            px_pro_mm = PREVIEW_DPI / 25.4 * scale
+            gx0 = ox + h.x0 * px_pro_mm
+            gy0 = oy + h.y0 * px_pro_mm
+            gx1 = ox + h.x1 * px_pro_mm
+            gy1 = oy + h.y1 * px_pro_mm
+            self.canvas.create_line(gx0, gy0, gx1, gy1,
+                                    fill="#ec4899", width=2)
+            mx, my = (gx0 + gx1) / 2, (gy0 + gy1) / 2
+            self.canvas.create_rectangle(mx - 24, my - 10, mx + 24, my + 10,
+                                         fill="#ffffff", outline="#ec4899")
+            self.canvas.create_text(mx, my, text=f"{h.abstand:g} mm",
+                                    fill="#be185d",
+                                    font=("Segoe UI", 9))
+
     # ------------------------------------------------------------------
     # Elementliste
     # ------------------------------------------------------------------
@@ -638,9 +656,27 @@ class LayoutConfigurator(tk.Toplevel):
         dy_mm = (event.y - self._drag_start[1]) / (PREVIEW_DPI / 25.4 * scale)
         self.selected.x_mm = round(self.selected.x_mm + dx_mm, 2)
         self.selected.y_mm = round(self.selected.y_mm + dy_mm, 2)
-        if self.snap_var.get():        # Einrasten auf 1-mm-Raster
+        # Canva-Prinzip: zuerst auf vorhandene Abstände einrasten,
+        # sonst (wenn aktiviert) auf das 1-mm-Raster.
+        rect = (self.selected.x_mm, self.selected.y_mm,
+                self.selected.w_mm, self.selected.h_mm)
+        andere = [(e.x_mm, e.y_mm, e.w_mm, e.h_mm)
+                  for e in self._elements() if e is not self.selected]
+        x_kanten, y_kanten = nachbar_kanten(*rect, andere)
+        x_ref, y_ref = referenz_abstaende([rect] + andere)
+        x_s = schnapp_achse(self.selected.x_mm, x_kanten, x_ref, self.selected.w_mm)
+        y_s = schnapp_achse(self.selected.y_mm, y_kanten, y_ref, self.selected.h_mm)
+        if x_s is not None:
+            self.selected.x_mm = x_s
+        elif self.snap_var.get():
             self.selected.x_mm = round(self.selected.x_mm)
+        if y_s is not None:
+            self.selected.y_mm = y_s
+        elif self.snap_var.get():
             self.selected.y_mm = round(self.selected.y_mm)
+        self._drag_hinweise = abstands_hinweise(
+            self.selected.x_mm, self.selected.y_mm,
+            self.selected.w_mm, self.selected.h_mm, andere)
         self._drag_start = (event.x, event.y)
         self._load_props()
         self._redraw()
@@ -648,6 +684,8 @@ class LayoutConfigurator(tk.Toplevel):
     def _on_canvas_release(self, _event) -> None:
         self._drag_start = None
         self._drag_pushed = False
+        self._drag_hinweise = []
+        self._redraw()
 
     # ------------------------------------------------------------------
     # Undo/Redo
