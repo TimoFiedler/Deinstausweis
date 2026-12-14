@@ -534,6 +534,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     # ---- Kreuz/Berechtigung + Zeilenumbruch ---------------------------
     def t_kreuz():
+        import numpy as np
         from PIL import Image
 
         from .models import LayoutElement
@@ -553,22 +554,36 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         if an.tobytes() == aus.tobytes():
             raise AssertionError("Kreuz folgt nicht der Berechtigung (0/1)")
 
-        # Zeilenumbruch: langer Wert bleibt in seiner Box
+        # Zeilenumbruch: Inhalt rückt nach unten, Schrift bleibt gleich
         lay2 = create_default_profile("Umbruch").active_layout()
         lay2.front_elements.clear()
         lay2.front_elements.append(LayoutElement(
             type="field", x_mm=5, y_mm=5, w_mm=40, h_mm=5,
             field="extras.Tätigkeit"))
+        lay2.front_elements.append(LayoutElement(
+            type="text", x_mm=5, y_mm=11, w_mm=40, h_mm=5,
+            text="DARUNTER", color="#CC0000"))
+
+        def rot_oben(img: Image.Image) -> int:
+            arr = np.asarray(img.convert("RGB"))
+            rot = np.argwhere((arr[:, :, 0] > 150) & (arr[:, :, 1] < 140)
+                              & (arr[:, :, 2] < 140))
+            return int(rot[:, 0].min()) if rot.size else -1
+
         person.extras["Tätigkeit"] = "Sachbaerbeiterin Erlösmanagement"
-        img = render_side(lay2, "front", person, None, dpi=150)
-        faktor = 150 / 25.4
-        region = img.convert("L").crop((
-            int(5 * faktor), int(10.2 * faktor),
-            int(45 * faktor), int(12 * faktor)))
-        weiss = Image.new("L", region.size, 255)
-        if region.tobytes() != weiss.tobytes():
-            raise AssertionError("Umgrochener Text läuft über sein Element hinaus")
-        return "Kreuz folgt 0/1, Umbruch bleibt in der Box"
+        img_lang = render_side(lay2, "front", person, None, dpi=150)
+        person.extras["Tätigkeit"] = "Kurz"
+        img_kurz = render_side(lay2, "front", person, None, dpi=150)
+        oben_lang = rot_oben(img_lang)
+        oben_kurz = rot_oben(img_kurz)
+        if oben_lang <= oben_kurz + 2:
+            raise AssertionError("Umbruch schiebt den Inhalt nicht nach unten")
+        arr = np.asarray(img_lang.convert("RGB"))
+        rot_maske = (arr[:, :, 0] > 150) & (arr[:, :, 1] < 140) & (arr[:, :, 2] < 140)
+        schwarz = np.argwhere((arr.sum(axis=2) < 450) & ~rot_maske)
+        if int(schwarz[:, 0].max()) >= oben_lang:
+            raise AssertionError("Umgrochener Text überlappt das Element darunter")
+        return "Kreuz folgt 0/1, Umbruch schiebt nach unten"
 
     check("Kreuz/Berechtigung und Zeilenumbruch", t_kreuz)
 

@@ -128,16 +128,37 @@ def _hex_to_rgb(color: str, default=(0, 0, 0)) -> tuple[int, int, int]:
 
 def wrap_text(text: str, font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
               max_width: int, wrap: bool) -> list[str]:
-    """Zeilenumbruch nach Worten (max_width in Pixeln)."""
+    """Zeilenumbruch nach Worten (max_width in Pixeln).
+
+    Lange Einzelwörter, die nicht in eine Zeile passen, werden hart
+    umgebrochen – die Schriftgröße bleibt dabei unverändert.
+    """
     if not text:
         return []
     lines: list[str] = []
     for paragraph in text.split("\n"):
-        if not wrap or font.getlength(paragraph) <= max_width:
+        if not wrap:
             lines.append(paragraph)
+            continue
+        if not paragraph:
+            lines.append("")
             continue
         current = ""
         for word in paragraph.split(" "):
+            if font.getlength(word) > max_width:
+                # Wort passt nicht in eine Zeile: hart umbrechen
+                if current:
+                    lines.append(current)
+                    current = ""
+                teil = ""
+                for zeichen in word:
+                    if not teil or font.getlength(teil + zeichen) <= max_width:
+                        teil += zeichen
+                    else:
+                        lines.append(teil)
+                        teil = zeichen
+                current = teil
+                continue
             candidate = f"{current} {word}".strip()
             if font.getlength(candidate) <= max_width or not current:
                 current = candidate
@@ -161,9 +182,10 @@ def _resolve_text(element: LayoutElement, person: Person | None) -> str:
     return element.text
 
 
-def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int) -> None:
+def _draw_shape(draw: ImageDraw.ImageDraw, element: LayoutElement, dpi: int,
+                y_offset_px: int = 0) -> None:
     x0 = mm_to_px(element.x_mm, dpi)
-    y0 = mm_to_px(element.y_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi) + y_offset_px
     x1 = x0 + mm_to_px(element.w_mm, dpi)
     y1 = y0 + mm_to_px(element.h_mm, dpi)
     fill = _hex_to_rgb(element.fill) if element.fill else None
@@ -227,83 +249,79 @@ def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
     return _is_wahrwert(person.field_value(feld))
 
 
-def _fit_text(
-    element: LayoutElement, text: str, box_w: int, box_h: int, dpi: int
-) -> tuple:
-    """(font, lines, line_h) – Schrift verkleinern, bis der Text in die Box passt.
+def _zusatzhoehe_px(element: LayoutElement, person: Person | None, dpi: int) -> int:
+    """Zusätzliche Höhe in px, die der Text UNTER sein Element hinaus braucht.
 
-    Verhindert, dass umgebrochene Zeilen über das Element hinauslaufen und
-    Nachbarelemente (z. B. die nächste Zeile) überlappen. Fällt nichts an
-    (Text passt), bleibt die konfigurierte Schriftgröße unverändert.
+    Der Text wird umgebrochen, aber nie verkleinert. Braucht er mehr Platz
+    als seine Box, rückt der folgende Inhalt nach unten (Fluss-Prinzip).
     """
-    size_pt = max(2.0, float(element.font_size_pt or 9.0))
-    min_pt = max(2.0, size_pt * 0.5)
-    font = get_font(element.font_family, size_pt, element.bold, element.italic, dpi)
+    text = _resolve_text(element, person)
+    if not text:
+        return 0
+    pad = mm_to_px(element.padding_mm, dpi)
+    box_w = max(1, mm_to_px(element.w_mm, dpi) - 2 * pad)
+    box_h = max(1, mm_to_px(element.h_mm, dpi) - 2 * pad)
+    font = get_font(element.font_family, element.font_size_pt,
+                    element.bold, element.italic, dpi)
     lines = wrap_text(text, font, box_w, element.wrap)
+    if not lines:
+        return 0
     line_h = int(round((font.size if hasattr(font, "size") else 12) * element.line_spacing))
-    while lines:
-        total_h = line_h * len(lines)
-        zu_breit = max((font.getlength(ln) for ln in lines), default=0.0) > box_w + 1
-        if (total_h <= box_h and not zu_breit) or size_pt <= min_pt:
-            return font, lines, line_h
-        size_pt = max(min_pt, size_pt - 0.75)
-        font = get_font(element.font_family, size_pt, element.bold, element.italic, dpi)
-        lines = wrap_text(text, font, box_w, element.wrap)
-        line_h = int(round((font.size if hasattr(font, "size") else 12) * element.line_spacing))
-    return font, lines, line_h
+    return max(0, line_h * len(lines) - box_h)
 
 
 def _draw_text_element(
-    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int
+    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int,
+    y_offset_px: int = 0,
 ) -> None:
     text = _resolve_text(element, person)
     if not text:
         return
+    draw = ImageDraw.Draw(canvas)
 
     pad = mm_to_px(element.padding_mm, dpi)
     x0 = mm_to_px(element.x_mm, dpi) + pad
-    y0 = mm_to_px(element.y_mm, dpi) + pad
+    y0 = mm_to_px(element.y_mm, dpi) + pad + y_offset_px
     box_w = max(1, mm_to_px(element.w_mm, dpi) - 2 * pad)
     box_h = max(1, mm_to_px(element.h_mm, dpi) - 2 * pad)
 
-    font, lines, line_h = _fit_text(element, text, box_w, box_h, dpi)
+    font = get_font(element.font_family, element.font_size_pt, element.bold, element.italic, dpi)
+    lines = wrap_text(text, font, box_w, element.wrap)
     if not lines:
         return
+
+    line_h = int(round((font.size if hasattr(font, "size") else 12) * element.line_spacing))
     total_h = line_h * len(lines)
 
-    # Vertikale Ausrichtung
-    if element.valign == "middle":
-        y_off = max(0, (box_h - total_h) // 2)
-    elif element.valign == "bottom":
-        y_off = max(0, box_h - total_h)
+    # Vertikale Ausrichtung; überlaufende Blöcke beginnen oben und
+    # schieben den folgenden Inhalt nach unten (statt Schrift zu verkleinern).
+    if total_h <= box_h and element.valign == "middle":
+        y = y0 + max(0, (box_h - total_h) // 2)
+    elif total_h <= box_h and element.valign == "bottom":
+        y = y0 + max(0, box_h - total_h)
     else:
-        y_off = 0
+        y = y0
 
-    # Auf separater Ebene zeichnen und auf die Box beschneiden – so kann
-    # umgebrochener Text nie in Nachbarelemente laufen.
-    ebene = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(ebene)
     color = _hex_to_rgb(element.color)
-    y = y_off
     for line in lines:
         line_w = font.getlength(line)
         if element.align == "center":
-            x = max(0, (box_w - line_w) / 2)
+            x = x0 + max(0, (box_w - line_w) / 2)
         elif element.align == "right":
-            x = max(0, box_w - line_w)
+            x = x0 + max(0, box_w - line_w)
         else:
-            x = 0
+            x = x0
         draw.text((x, y), line, font=font, fill=color)
         y += line_h
-    canvas.paste(ebene, (x0, y0), ebene)
 
 
 def _draw_kreuz_element(
-    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int
+    canvas: Image.Image, element: LayoutElement, person: Person | None, dpi: int,
+    y_offset_px: int = 0,
 ) -> None:
     """Kästchen/Berechtigungskreuz: Rahmen plus Marke, wenn gesetzt."""
     x0 = mm_to_px(element.x_mm, dpi)
-    y0 = mm_to_px(element.y_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi) + y_offset_px
     x1 = x0 + mm_to_px(element.w_mm, dpi)
     y1 = y0 + mm_to_px(element.h_mm, dpi)
     draw = ImageDraw.Draw(canvas)
@@ -341,10 +359,11 @@ def _draw_kreuz_element(
 
 
 def _draw_photo_element(
-    canvas: Image.Image, element: LayoutElement, photo: Image.Image | None, dpi: int
+    canvas: Image.Image, element: LayoutElement, photo: Image.Image | None, dpi: int,
+    y_offset_px: int = 0,
 ) -> None:
     x0 = mm_to_px(element.x_mm, dpi)
-    y0 = mm_to_px(element.y_mm, dpi)
+    y0 = mm_to_px(element.y_mm, dpi) + y_offset_px
     w = max(1, mm_to_px(element.w_mm, dpi))
     h = max(1, mm_to_px(element.h_mm, dpi))
 
@@ -367,7 +386,8 @@ def _draw_photo_element(
 
 
 def _paste_contained(canvas: Image.Image, img: Image.Image,
-                     element: LayoutElement, dpi: int) -> None:
+                     element: LayoutElement, dpi: int,
+                     y_offset_px: int = 0) -> None:
     """Passt ein Bild in das Element ein (Seitenverhältnis erhalten, mittig)."""
     w = max(1, mm_to_px(element.w_mm, dpi))
     h = max(1, mm_to_px(element.h_mm, dpi))
@@ -375,26 +395,28 @@ def _paste_contained(canvas: Image.Image, img: Image.Image,
     new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
     img = img.resize(new_size, Image.Resampling.LANCZOS)
     x = mm_to_px(element.x_mm, dpi) + (w - new_size[0]) // 2
-    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2
+    y = mm_to_px(element.y_mm, dpi) + (h - new_size[1]) // 2 + y_offset_px
     canvas.paste(img, (x, y), img)
 
 
-def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int) -> None:
+def _draw_image_element(canvas: Image.Image, element: LayoutElement, dpi: int,
+                        y_offset_px: int = 0) -> None:
     if not element.src:
         return
     try:
         img = Image.open(element.src).convert("RGBA")
     except Exception:
         return
-    _paste_contained(canvas, img, element, dpi)
+    _paste_contained(canvas, img, element, dpi, y_offset_px)
 
 
 def _draw_logo_element(canvas: Image.Image, element: LayoutElement,
-                       logo: Image.Image | None, dpi: int) -> None:
+                       logo: Image.Image | None, dpi: int,
+                       y_offset_px: int = 0) -> None:
     """Zeichnet das PROFIL-Logo (pro Profil eigenes Bild) in das Element."""
     if logo is None:
         return
-    _paste_contained(canvas, logo.convert("RGBA"), element, dpi)
+    _paste_contained(canvas, logo.convert("RGBA"), element, dpi, y_offset_px)
 
 
 # ---------------------------------------------------------------------------
@@ -422,24 +444,40 @@ def render_side(
     canvas = Image.new("RGB", (w_px, h_px), bg)
 
     eff_dpi = int(round(dpi * scale))
-    for element in layout.elements(side):
-        if not element.visible:
-            continue
+    elements = [e for e in layout.elements(side) if e.visible]
+
+    # Zeilenumbruch-Prinzip: Der Text wird umgebrochen, aber nie verkleinert.
+    # Braucht ein Element mehr Höhe als seine Box, rückt ALLES darunter
+    # nach unten – pro Zeile (gleiche y-Position) zählt der größte Bedarf.
+    ueberlauf: dict[float, int] = {}
+    for e in elements:
+        if e.type in ("text", "field"):
+            zusatz = _zusatzhoehe_px(e, person, eff_dpi)
+            if zusatz > 0:
+                ueberlauf[e.y_mm] = max(ueberlauf.get(e.y_mm, 0), zusatz)
+    versatz: dict[float, int] = {}
+    kumuliert = 0
+    for y_mm in sorted({e.y_mm for e in elements}):
+        versatz[y_mm] = kumuliert
+        kumuliert += ueberlauf.get(y_mm, 0)
+
+    for element in elements:
+        off = versatz[element.y_mm]
         if element.type == "photo":
-            _draw_photo_element(canvas, element, photo, eff_dpi)
+            _draw_photo_element(canvas, element, photo, eff_dpi, off)
         elif element.type in ("text", "field"):
-            _draw_text_element(canvas, element, person, eff_dpi)
+            _draw_text_element(canvas, element, person, eff_dpi, off)
         elif element.type == "kreuz":
-            _draw_kreuz_element(canvas, element, person, eff_dpi)
+            _draw_kreuz_element(canvas, element, person, eff_dpi, off)
         elif element.type == "logo":
-            _draw_logo_element(canvas, element, logo, eff_dpi)
+            _draw_logo_element(canvas, element, logo, eff_dpi, off)
         elif element.type == "image":
             if element.src == "profil-logo":
-                _draw_logo_element(canvas, element, logo, eff_dpi)
+                _draw_logo_element(canvas, element, logo, eff_dpi, off)
             else:
-                _draw_image_element(canvas, element, eff_dpi)
+                _draw_image_element(canvas, element, eff_dpi, off)
         else:
-            _draw_shape(ImageDraw.Draw(canvas), element, eff_dpi)
+            _draw_shape(ImageDraw.Draw(canvas), element, eff_dpi, off)
     return canvas
 
 

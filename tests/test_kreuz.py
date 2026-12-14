@@ -149,60 +149,107 @@ class TestKreuzRendering:
 
 
 class TestZeilenumbruch:
-    def test_ueberlauf_ueberlappt_nicht(self):
-        """Umgrochener Text bleibt in seinem Element und überlappt nichts."""
-        lay = CardLayout(name="U")
-        oben = LayoutElement(type="field", x_mm=5, y_mm=5, w_mm=40, h_mm=5,
-                             field="extras.Tätigkeit")
-        lay.front_elements.append(oben)
-        p = Person(nachname="Lang", vorname="Erika")
-        p.extras["Tätigkeit"] = "Sachbaerbeiterin Erlösmanagement"
-        img = render_side(lay, "front", p, None, dpi=72)
-        # Unterhalb der Box (y > 5mm) darf nichts gezeichnet sein
-        f = 72 / 25.4
-        px = img.load()
-        y_start = int(10.0 * f) + 1
-        for yy in range(y_start, min(y_start + 20, img.height)):
-            for xx in range(int(5 * f), int(45 * f)):
-                assert not _dunkel(px[xx, yy]), f"Überlauf bei y={yy}"
+    """Bei Umbruch rückt der Inhalt nach unten – die Schrift wird nie kleiner."""
 
-    def test_nachbarelement_unberuehrt(self):
-        """Ein langer Wert übermalt das Element darunter nicht."""
-        def layout_mit(langer_wert: bool) -> Image.Image:
-            lay = CardLayout(name="N")
+    def _layout(self, wert: str) -> tuple[CardLayout, Person]:
+        lay = CardLayout(name="U")
+        lay.front_elements.append(LayoutElement(
+            type="field", x_mm=5, y_mm=5, w_mm=40, h_mm=5,
+            field="extras.Tätigkeit"))
+        lay.front_elements.append(LayoutElement(
+            type="text", x_mm=5, y_mm=11, w_mm=40, h_mm=5,
+            text="FIXTEXT DARUNTER", color="#CC0000"))
+        p = Person(nachname="Lang", vorname="Erika")
+        p.extras["Tätigkeit"] = wert
+        return lay, p
+
+    def _rot_oben(self, img: Image.Image, dpi: int = 72) -> int:
+        """Oberste Pixelreihe des roten Nachbarelements."""
+        px = img.load()
+        for yy in range(img.height):
+            for xx in range(img.width):
+                r, g, b = px[xx, yy]
+                if r > 150 and g < 100 and b < 100:
+                    return yy
+        return -1
+
+    def _schriftzeilen_hoehe(self, img: Image.Image, x_mm: float, b_mm: float,
+                             y_mm: float, s_mm: float, dpi: int = 72):
+        """Höhen der dunklen Zeilen-Läufe im Bereich (eine Lauf = eine Zeile)."""
+        f = dpi / 25.4
+        px = img.load()
+        laeufe, lauf = [], 0
+        for yy in range(int(y_mm * f), int(s_mm * f)):
+            dunkel = any(
+                _dunkel(px[xx, yy])
+                for xx in range(int(x_mm * f), int(b_mm * f)))
+            if dunkel:
+                lauf += 1
+            elif lauf:
+                laeufe.append(lauf)
+                lauf = 0
+        if lauf:
+            laeufe.append(lauf)
+        return laeufe
+
+    def test_inhalt_rueckt_nach_unten(self):
+        """Langer Wert: Nachbarelement rückt nach unten statt kleiner zu werden."""
+        lay_k, p_k = self._layout("Kurz")
+        lay_l, p_l = self._layout("Sachbaerbeiterin Erlösmanagement")
+        img_k = render_side(lay_k, "front", p_k, None, dpi=72)
+        img_l = render_side(lay_l, "front", p_l, None, dpi=72)
+        oben_k = self._rot_oben(img_k)
+        oben_l = self._rot_oben(img_l)
+        assert oben_k > 0 and oben_l > 0
+        assert oben_l > oben_k + 3, "Nachbar wurde nicht nach unten geschoben"
+
+    def test_keine_verkleinerung(self):
+        """Der umgebrochene Text behält seine Schriftgröße."""
+        def renderen(wert: str, breite: float) -> Image.Image:
+            lay = CardLayout(name="S")
             lay.front_elements.append(LayoutElement(
-                type="field", x_mm=5, y_mm=5, w_mm=40, h_mm=5,
+                type="field", x_mm=5, y_mm=5, w_mm=breite, h_mm=25,
                 field="extras.Tätigkeit"))
-            lay.front_elements.append(LayoutElement(
-                type="text", x_mm=5, y_mm=11, w_mm=40, h_mm=5,
-                text="FIXTEXT DARUNTER"))
             p = Person(nachname="A", vorname="B")
-            if langer_wert:
-                p.extras["Tätigkeit"] = "Sehr langer Tätigkeits-" * 4
+            p.extras["Tätigkeit"] = wert
             return render_side(lay, "front", p, None, dpi=72)
 
-        mit = layout_mit(True)
-        ohne = layout_mit(False)
-        f = 72 / 25.4
-        y0, y1 = int(11 * f), int(16 * f)
-        bereich_mit = mit.crop((int(5 * f), y0, int(45 * f), y1))
-        bereich_ohne = ohne.crop((int(5 * f), y0, int(45 * f), y1))
-        assert bereich_mit.convert("RGB").tobytes() == \
-            bereich_ohne.convert("RGB").tobytes()
+        einzel = self._schriftzeilen_hoehe(
+            renderen("MMMM", 40.0), 5, 45, 5, 30)
+        umbrochen = self._schriftzeilen_hoehe(
+            renderen("MMM MMMM", 15.0), 5, 20, 5, 30)
+        assert len(einzel) == 1 and len(umbrochen) == 2
+        assert umbrochen[0] == einzel[0] and umbrochen[1] == einzel[0], \
+            "Schrift wurde beim Umbruch verkleinert"
 
-    def test_autofit_verkleinert_bei_ueberlauf(self):
-        lay = CardLayout(name="A")
-        lay.front_elements.append(LayoutElement(
-            type="text", x_mm=5, y_mm=5, w_mm=20, h_mm=5,
-            text="Ein ungewöhnlich langer Text der sicher nicht in eine "
-                 "kleine Zeile passt", wrap=True))
-        img = render_side(lay, "front", None, None, dpi=72)
-        f = 72 / 25.4
-        px = img.load()
-        y_start = int(10.0 * f) + 1
-        for yy in range(y_start, min(y_start + 15, img.height)):
-            for xx in range(int(5 * f), int(25 * f)):
-                assert not _dunkel(px[xx, yy]), f"Überlauf bei y={yy}"
+    def test_reihe_gemeinsamer_versatz(self):
+        """Laufen in einer Zeile mehrere Elemente über, zählt der größte
+        Bedarf einmal (max) – nicht die Summe."""
+        def renderen(label: str, wert: str) -> Image.Image:
+            lay = CardLayout(name="R")
+            lay.front_elements.append(LayoutElement(
+                type="text", x_mm=5, y_mm=5, w_mm=15, h_mm=5, text=label))
+            lay.front_elements.append(LayoutElement(
+                type="field", x_mm=25, y_mm=5, w_mm=15, h_mm=5,
+                field="extras.Tätigkeit"))
+            lay.front_elements.append(LayoutElement(
+                type="text", x_mm=5, y_mm=12, w_mm=30, h_mm=5,
+                text="DARUNTER", color="#CC0000"))
+            p = Person(nachname="A", vorname="B")
+            p.extras["Tätigkeit"] = wert
+            return render_side(lay, "front", p, None, dpi=72)
+
+        lang = "WWWW WWWW WWWW"
+        basis = self._rot_oben(renderen("X", "Y"))
+        mit_label = self._rot_oben(renderen(lang, "Y"))
+        mit_wert = self._rot_oben(renderen("X", lang))
+        mit_beidem = self._rot_oben(renderen(lang, lang))
+        s_label = mit_label - basis
+        s_wert = mit_wert - basis
+        s_beide = mit_beidem - basis
+        assert s_label > 2 and s_wert > 2
+        assert abs(s_beide - max(s_label, s_wert)) <= 1, \
+            f"Versatz {s_beide} statt max({s_label}, {s_wert})"
 
 
 class TestVlexxE2E:
@@ -239,23 +286,28 @@ class TestVlexxE2E:
         assert zustaende["EVU-Notdienst gem. Ril 423/BUVO-NE"][1] > 10
         assert zustaende["Eisenbahnbediensteter gem. § 64a EBO"][1] < 5
 
-    def test_front_langer_wert_ueberlappt_personalnummer_nicht(self):
+    def test_front_langer_wert_schiebt_personalnummer_nach_unten(self):
+        """Der umgebrochene Tätigkeits-Wert schiebt die Personal-Nr.
+        nach unten – beide bleiben lesbar, keine Überlappung."""
         lay = self._layout()
-
-        def renderen(taetigkeit: str) -> Image.Image:
-            p = self._person([], taetigkeit=taetigkeit)
-            p.personalnummer = "844169"
-            return render_side(lay, "front", p, None, dpi=150)
-
-        lang = renderen("Sachbaerbeiterin Erlösmanagement")
-        kurz = renderen("Kurz")
+        for e in lay.front_elements:
+            if e.type == "field" and e.field == "personalnummer":
+                e.color = "#CC0000"   # '844169' wird so auffindbar
+        p = self._person([], taetigkeit="Sachbaerbeiterin Erlösmanagement")
+        p.personalnummer = "844169"
+        img = render_side(lay, "front", p, None, dpi=150)
         f = 150 / 25.4
-        # Zeile der Personal-Nr. (ab y=42mm): bei langem Wert (Umbruch)
-        # darf sie nicht verändert werden – der Wert bleibt oberhalb.
-        bereich_lang = lang.crop((int(53 * f), int(42 * f), int(75 * f), int(47 * f)))
-        bereich_kurz = kurz.crop((int(53 * f), int(42 * f), int(75 * f), int(47 * f)))
-        assert bereich_lang.convert("RGB").tobytes() == \
-            bereich_kurz.convert("RGB").tobytes()
-        # '844169' erscheint (dunkle Pixel in der Zeile)
-        px = bereich_kurz.convert("L")
-        assert px.getextrema()[0] < 128
+        px = img.load()
+        schwarz_unten = -1
+        rot_oben = -1
+        for yy in range(int(37 * f), min(int(53 * f), img.height)):
+            for xx in range(int(56 * f), min(int(96 * f), img.width)):  # Label aussparen
+                r, g, b = px[xx, yy]
+                if r > 150 and g < 140 and b < 140 and r > g + 50:
+                    rot_oben = yy if rot_oben < 0 else rot_oben
+                elif _dunkel((r, g, b)):
+                    schwarz_unten = yy
+        assert rot_oben > 0, "Personal-Nr. nicht sichtbar"
+        assert schwarz_unten > 0, "Tätigkeits-Wert nicht sichtbar"
+        assert rot_oben > schwarz_unten, \
+            "Personal-Nr. wurde vom umgebrochenen Wert überlappt"
