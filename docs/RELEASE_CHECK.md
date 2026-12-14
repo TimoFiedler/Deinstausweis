@@ -106,6 +106,10 @@ gesetzt-/nicht-gesetzt-Werte); Layout-Editor mit Canva-Abstandshilfen
   und `tests/test_guides.py`), ruff und mypy sauber, Self-Test **26/26**,
   GUI-Smoke mit Screenshot (u. a. neuer Reiter), Sichtprobe mit eigener
   Spalte („Buchung FCS“) und Wertliste „ja/nein“.
+- **Nebenfund gefixt:** Der Self-Test-Bericht brach auf Windows ab, sobald
+  Zeichen außerhalb der Konsolenkodierung (cp1252, z. B. „→“) im Bericht
+  standen – der Ausdruck ist jetzt ausgabekodierungssicher. Das hatte in der
+  CI den Self-Test-Schritt rot gemacht, obwohl alle Prüfungen bestanden.
 
 ### Offene Punkte
 
