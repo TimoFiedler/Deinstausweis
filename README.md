@@ -51,8 +51,10 @@ ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
 - **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/automatisch nach
   Windows-Einstellung/individuelle Farben für Hintergrund, Akzent, Text, Eingabefelder)
   und Schriftgröße, mit sofortiger Vorschau. Das Fenster merkt sich Größe und Position.
-- **Alles konfigurierbar** – Texte, Spaltenzuordnungen, 0/1 → Tätigkeit, Abkürzung →
-  Klartext, Ausgabeoptionen. Einstellungen werden automatisch gespeichert, „auf Standard
+- **Alles konfigurierbar** – Texte, Spaltenzuordnungen, Berechtigungs-Zuordnung
+  (Spalte → Name, eigene Wertelisten), Ausgabeoptionen. Die Einstellungen haben
+  ein übersichtliches **Seitenmenü** (Allgemein, Logo, Spaltenzuordnung,
+  Berechtigungen, Ausgabe, Log); alles wird automatisch gespeichert, „auf Standard
   zurücksetzen“ ist jederzeit möglich.
 - **Protokoll** – Zeitstempel und Stufen (Info/Warnung/Fehler), in der Oberfläche sichtbar
   und als rotierende Logdatei neben der EXE; exportierbar.
@@ -124,7 +126,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests/          # 216 automatische Tests (inkl. Golden Images)
 ruff check src tests             # Stil und echte Fehler
 mypy                             # Typenprüfung des Kerns
-python -m dienstausweis --selftest   # 26 Funktionstests mit Testdaten
+python -m dienstausweis --selftest   # 25 Funktionstests mit Testdaten
 ```
 
 Der CI-Workflow prüft Tests und Self-Test auf **Linux und Windows**;

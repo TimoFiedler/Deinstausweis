@@ -103,8 +103,9 @@ gesetzt erscheint eine Marke (Standard: **Kreuz**, wahlweise auch „Haken“ od
 **passend zu den Berechtigungen der jeweiligen Person** aus der
 Mitarbeiter.xlsx, pro Person also unterschiedlich.
 
-**Der wichtigste Schritt passiert in den Einstellungen** – Reiter
-**„Berechtigungen“**. Dort steht die Zuordnungstabelle: Für jede
+**Der wichtigste Schritt passiert in den Einstellungen** – Seite
+**„Berechtigungen“** (Seitenmenü links). Dort steht die Zuordnungstabelle: Für
+jede
 Berechtigung legen Sie fest:
 
 | Spalte | Bedeutung |
@@ -174,9 +175,9 @@ Format automatisch erkannt:
 | Müller | Anna | Verkehr | P1001 | 1 | 0 | 1 |
 
 - Jede Aktivitäts-Spalte enthält **1** (trifft zu) oder **0**.
-- Für jede Spalte mit `1` erscheint der **Anzeigetext** auf der Rückseite.
-- Der Anzeigetext ist konfigurierbar: Einstellungen → **FLEX 0/1**
-  (Spaltenname → Anzeigetext; leer lassen = Spaltenname selbst).
+- Für jede Spalte mit `1` erscheint der **Spaltenname** auf der Rückseite
+  (Feld `flex_items`). Eigene Namen und wertbasierte Zuordnungen vergeben Sie
+  über Einstellungen → **Berechtigungen**.
 
 ### LÄNDERBAHN (Abkürzungen)
 
@@ -186,9 +187,8 @@ Format automatisch erkannt:
 
 - In den Zellen stehen **Abkürzungen** – einzeln (`KF`) oder kombiniert
   (`DL SL`, auch `;`, `,`, `/`, `+` möglich).
-- Die Auflösung in Klartext ist konfigurierbar: Einstellungen → **Abkürzungen**
-  (z. B. `KF` → „Kraftfahrer“). Über „Rückseite LÄNDERBAHN“ lässt sich
-  einstellen, ob Klartext oder Roh-Kürzel angezeigt werden.
+- Auf der Rückseite erscheinen die Kürzel selbst (Felder `kuerzel` und
+  `kuerzel_klartext`).
 
 ### Spaltennamen (tolerant)
 
@@ -286,7 +286,8 @@ Test) und wird als `data\selftest_report.txt` gespeichert.
 
 ## 10. Die Oberfläche anpassen (Farben & Schrift)
 
-Unter **Einstellungen → Oberfläche** lässt sich das Erscheinungsbild der
+Unter **Einstellungen → Allgemein** (Abschnitt „Oberfläche“) lässt sich das
+Erscheinungsbild der
 gesamten Anwendung gestalten:
 
 - **Voreinstellungen**: *Hell*, *Dunkel* oder *Individuell*.
@@ -296,7 +297,7 @@ gesamten Anwendung gestalten:
 - **Schriftgröße**: 7–24 Punkt für alle Bedienelemente.
 
 Jede Änderung wirkt **sofort in allen Fenstern** (Hauptfenster,
-Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Reiter
+Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Abschnitt
 „Oberfläche“ bietet zusätzlich „Auf Schema-Hell zurücksetzen“, und der globale
 Knopf „Auf Standard zurücksetzen“ stellt auch die Farben zurück.
 

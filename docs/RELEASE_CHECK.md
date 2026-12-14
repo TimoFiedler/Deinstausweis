@@ -77,6 +77,37 @@ einem 8-Kern-PC steht aus (siehe offene Punkte).
 - [ ] **Performance auf Mehrkern-PCs**: Trend begründet (cv2 nutzt wenige
   Kerne intern), Messung auf 8+ Kernen fehlt (Sandbox hat 2).
 
+## Nachtrag v1.8.0 (2026-12-14)
+
+**Beauftragt:** Einstellungen aufräumen – „Allgemein“ bleibt, „Oberfläche“ wird
+eingebettet, „FLEX 0/1“ und „Abkürzungen“ fliegen komplett raus (Reiter **und**
+Funktion, so gewählt); das Ganze als **Seitenmenü** und allgemein schöner.
+
+### Durchgeführt
+
+- **Seitenmenü:** Die Einstellungen nutzen links eine Menüleiste (Allgemein,
+  Logo, Spaltenzuordnung, Berechtigungen, Ausgabe, Log) mit hervorgehobenem
+  aktiven Eintrag, Hover-Effekt und Trennlinie; rechts steht der Inhalt mit
+  Seitenüberschrift und Beschreibung. „Oberfläche“ (Farbschema, Schriftgröße)
+  ist ein Abschnitt der Seite „Allgemein“. Der GUI-Smoke der Build-CI klickt
+  alle Seiten durch.
+- **Komplett entfernt:** 0/1-Spalten-Umbenennung (`flex_labels`) und
+  Abkürzungs-Auflösung (`abbr_labels`, `resolve_abbreviations`) samt Reitern,
+  Parser-Auswertung und Self-Test-Prüfung. Alte Einträge in `settings.json`
+  werden beim Laden entfernt (ignoriert, aber abwärtskompatibel). Ersatz für
+  benannte Berechtigungen: Seite „Berechtigungen“ (Name = Anzeigetext).
+  `kuerzel_klartext` bleibt als Feld erhalten (zeigt die Abkürzungen selbst).
+- **Prüfungen:** 216 automatische Tests grün, ruff und mypy sauber,
+  Self-Test **25/25** (eine Prüfung weniger – die entfallene FLEX-Zuordnung).
+
+### Offene Punkte
+
+1. **Manueller Sichttest des neuen Einstellungs-Dialogs unter Windows**
+   (Hochkontrast, DPI 150 %): Seitenmenü, Farbwechsel Hell/Dunkel wirken auf
+   das Menü, alle Seiten sind bedienbar. Der Linux-GUI-Smoke und der
+   Windows-Build-Smoke decken Funktion ab, nicht die Optik.
+2. Wie bisher: reale `VLEXX-Mitarbeiter.xlsx` nie gesehen (siehe Nachtrag 1.7.0).
+
 ## Nachtrag v1.7.0 (2026-12-14)
 
 **Beauftragt:** Berechtigungen korrekt aus der Excel lesen; neuer
