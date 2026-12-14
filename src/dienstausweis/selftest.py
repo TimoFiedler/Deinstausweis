@@ -14,7 +14,6 @@ Duplex-Optionen, Einstellungen und Logging.
 from __future__ import annotations
 
 import shutil
-import sys
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -205,9 +204,16 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
             report.add(name, False, detail)
             log.error("Self-Test fehlgeschlagen: %s – %s", name, detail)
             log.debug("Traceback:\n%s", traceback.format_exc())
-            # Für CI-Auswertung als Annotation ausgeben (Lesbarkeit in Checks)
-            tb = traceback.format_exc().replace("\n", "%0A")
-            print(f"::error title=Self-Test::{name}: {detail} – {tb}", file=sys.stderr)
+            # Für die CI-Auswertung als Annotation ausgeben (ASCII-sicher,
+            # stdout – stderr hat auf Windows eine begrenzte Kodierung)
+            try:
+                tb = traceback.format_exc()
+                msg = f"{name}: {detail} | {tb}"
+                msg = msg.encode("ascii", "backslashreplace").decode("ascii")
+                msg = msg.replace("\n", "%0A")
+                print(f"::error title=SelfTest::{msg}", flush=True)
+            except Exception:
+                pass
 
     # ---- Testdaten ---------------------------------------------------
     data: dict = {}
