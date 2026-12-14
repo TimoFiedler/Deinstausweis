@@ -1048,6 +1048,19 @@ def gui_smoke() -> int:
             dlg.logo_tree.selection_set(erste[0])
             dlg._logo_anzeigen()
         root.update()
+        # Reiter "Berechtigungen" bedienen (Tabelle anlegen, auswählen, entfernen)
+        dlg.notebook.select(dlg._berecht_frame)
+        dlg.settings.berechtigungen.append({"name": "Smoke-Test", "spalte": "X",
+                                            "gesetzt": "1", "nicht_gesetzt": ""})
+        dlg._berecht_refresh()
+        kids = dlg.berecht_tree.get_children()
+        if kids:
+            dlg.berecht_tree.selection_set(kids[-1])
+        root.update()
+        dlg.settings.berechtigungen[:] = [
+            b for b in dlg.settings.berechtigungen if b.get("name") != "Smoke-Test"]
+        dlg._berecht_refresh()
+        root.update()
         dlg.close()
 
         st = SelfTestDialog(root, autorun=False)

@@ -587,6 +587,36 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     check("Kreuz/Berechtigung und Zeilenumbruch", t_kreuz)
 
+    # ---- Berechtigungs-Zuordnung (Einstellungen) ----------------------
+    def t_zuordnung():
+        from .excel_parser import wende_berechtigungen_an
+        from .models import LayoutElement
+
+        mapping = [{"name": "Zugeordnet", "spalte": "Berechtigung",
+                    "gesetzt": "1, ja", "nicht_gesetzt": "nein"}]
+        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
+        person_a = sheet.persons[0]
+        person_a.extras["Berechtigung"] = "ja"
+        wende_berechtigungen_an(person_a, mapping)
+        person_b = sheet.persons[1]
+        person_b.extras["Berechtigung"] = "nein"
+        wende_berechtigungen_an(person_b, mapping)
+        if "Zugeordnet" not in person_a.flex_items:
+            raise AssertionError("Zuordnung: gesetzte Berechtigung nicht übernommen")
+        if "Zugeordnet" in person_b.flex_items:
+            raise AssertionError("Zuordnung: 'nicht gesetzt' wurde ignoriert")
+        lay = create_default_profile("Zuordnung").active_layout()
+        lay.back_elements.append(LayoutElement(
+            type="kreuz", x_mm=10, y_mm=10, w_mm=3, h_mm=3,
+            field="flex_items", extra={"schluessel": "Zugeordnet"}))
+        an = render_side(lay, "back", person_a, None, dpi=150)
+        aus = render_side(lay, "back", person_b, None, dpi=150)
+        if an.tobytes() == aus.tobytes():
+            raise AssertionError("Zuordnung: Kreuz folgt der Tabelle nicht")
+        return "Spalte → Berechtigung → Kreuz (gesetzt/nicht gesetzt)"
+
+    check("Berechtigungs-Zuordnung (Einstellungen)", t_zuordnung)
+
     # ---- Kompletter Lauf + PDFs -------------------------------------
     out_dir = workdir / "output"
     settings.output.update({
