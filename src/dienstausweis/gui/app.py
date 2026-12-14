@@ -1042,14 +1042,19 @@ def gui_smoke() -> int:
 
         dlg = SettingsDialog(root, settings, profiles=win.profiles)
         root.update()
-        # Logo-Reiter bedienen (Liste + Vorschau)
+        # Seitenmenü einmal durchklicken (alle Seiten erzeugen/inhalieren)
+        for seite in ("Allgemein", "Spaltenzuordnung", "Ausgabe", "Log"):
+            dlg._zeige_seite(seite)
+            root.update()
+        # Logo-Seite bedienen (Liste + Vorschau)
+        dlg._zeige_seite("Logo")
         erste = dlg.logo_tree.get_children()
         if erste:
             dlg.logo_tree.selection_set(erste[0])
             dlg._logo_anzeigen()
         root.update()
-        # Reiter "Berechtigungen" bedienen (Tabelle anlegen, auswählen, entfernen)
-        dlg.notebook.select(dlg._berecht_frame)
+        # Seite "Berechtigungen" bedienen (Tabelle anlegen, auswählen, entfernen)
+        dlg._zeige_seite("Berechtigungen")
         dlg.settings.berechtigungen.append({"name": "Smoke-Test", "spalte": "X",
                                             "gesetzt": "1", "nicht_gesetzt": ""})
         dlg._berecht_refresh()

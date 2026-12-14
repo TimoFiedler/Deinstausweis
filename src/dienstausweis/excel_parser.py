@@ -222,8 +222,6 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
             "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
         }
     )
-    flex_labels = settings.flex_labels if settings is not None else {}
-    abbr_labels = settings.abbr_labels if settings is not None else {}
     zuordnung = list(getattr(settings, "berechtigungen", []) or []) if settings is not None else []
 
     wb = load_workbook(str(path), data_only=True, read_only=True)
@@ -300,8 +298,7 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                         continue
                     if sheet_format == "flex":
                         if _is_truthy(value):
-                            label = flex_labels.get(header) or flex_labels.get(norm_key(header)) or header
-                            person.flex_items.append(str(label))
+                            person.flex_items.append(str(header))
                         elif not _is_boolish(value) and header not in flex_unknown:
                             flex_unknown[header] = row_no
                     else:
@@ -310,9 +307,9 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                             if not token:
                                 continue
                             person.kuerzel.append(token)
-                            person.kuerzel_klartext.append(
-                                abbr_labels.get(token.upper(), token)
-                            )
+                            # Abkürzungs-Auflösung entfällt (entfernt): ohne
+                            # Zuordnung ist der Klartext die Abkürzung selbst.
+                            person.kuerzel_klartext.append(token)
                     # Zusatzspalten immer merken (für benutzerdefinierte Felder)
                     person.extras[header] = cell
 
