@@ -117,10 +117,14 @@ direkt angeboten.
 
 ### Zeilenumbruch
 
-Mehrzeilige Texte und Feldwerte werden automatisch in ihre Box eingepasst –
-bei Bedarf mit kleinerer Schrift. Umgebrochene Zeilen laufen **nie** in
-Nachbarelemente: Ein langer Tätigkeitswert endet über der Zeile
-„Personal-Nr.“, statt sie zu übermalen.
+Zu lange Texte und Feldwerte werden **umgebrochen, aber nie verkleinert** –
+die eingestellte Schriftgröße bleibt erhalten. Braucht ein umgebrochener Text
+mehr Platz als sein Element, **rückt alles darunter nach unten**: Die
+folgenden Zeilen und Elemente werden verschoben, statt überlappt zu werden.
+Ein langer Tätigkeitswert (z. B. „Sachbaerbeiterin Erlösmanagement“) nimmt
+dabei zwei Zeilen ein und schiebt die Zeile „Personal-Nr.“ sauber nach
+unten. Lange Einzelwörter, die in keine Zeile passen, werden hart
+umgebrochen.
 
 ### Foto-Fenster
 

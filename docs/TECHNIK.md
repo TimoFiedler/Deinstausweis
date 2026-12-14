@@ -198,9 +198,10 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 **Elementtypen**: `text`, `field`, `image`, `logo`, `photo`, `kreuz`, `rect`,
 `ellipse`, `line`. `kreuz` zeigt ein Berechtigungs-Kästchen, dessen Marke
 (X/Haken/Punkt) aus Personendaten (`extras.<Spalte>`, `flex_items`-Mitgliedschaft)
-oder statisch (`extra.checked`) folgt. Textelemente und Felder passen ihre
-Schrift automatisch an die Box an (Autofit) und werden beschnitten, sodass
-Umbrüche Nachbarelemente nie überlappen.
+oder statisch (`extra.checked`) folgt. Zeilenumbruch-Prinzip: Texte werden
+umgebrochen, aber nie verkleinert; braucht ein Element mehr Höhe als seine
+Box, rückt alles darunter nach unten (Fluss-Prinzip, Zeile = gleiche
+y-Position, gemeinsamer Versatz).
 **Felder**: `name`, `nachname`, `vorname`, `zugehoerigkeit`, `personalnummer`,
 `flex_items` (1-Tätigkeiten, mehrzeilig), `kuerzel`, `kuerzel_klartext`,
 `extras.<Spaltenname>`.

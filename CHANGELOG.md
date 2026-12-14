@@ -3,6 +3,15 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.6.1] – 2026-12-07
+
+### Geändert
+- **Zeilenumbruch nach Vorgabe überarbeitet**: Der Text wird umgebrochen,
+  aber **nicht mehr verkleinert** – die Schriftgröße bleibt erhalten.
+  Braucht ein umgebrochener Text mehr Platz als sein Element, **rückt alles
+  darunter nach unten** (Fluss-Prinzip; pro Zeile zählt der größte Bedarf
+  einmal). Lange Einzelwörter werden hart umgebrochen.
+
 ## [1.6.0] – 2026-12-07
 
 ### Neu

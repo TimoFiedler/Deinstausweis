@@ -134,3 +134,21 @@ End-to-End „zwei Personen → unterschiedlich gesetzte Kreuze“), Self-Test
       (Kreuz/Haken/Punkt) sichtbar, Autofit bei langen Werten (z. B.
       Tätigkeit „… Erlösmanagement“) ohne Überlappung auf dem echten Druck.
 - [ ] Prüffeld „Standard gesetzt“ (statische Kästchen) im Konfigurator.
+
+---
+
+## Nachtrag: Zeilenumbruch überarbeitet (1.6.1)
+
+Vorgabe des Auftraggebers: **kein Verkleinern der Schrift** – bei Umbruch
+rückt der folgende Inhalt nach unten. Umgesetzt als Fluss-Prinzip (pro
+Zeile zählt der größte Bedarf einmal); lange Einzelwörter werden hart
+umgebrochen.
+
+Geprüft (Automatik): 197 pytest grün (Umbruch-Tests prüfen jetzt
+Verschiebung nach unten + unveränderte Schriftgröße), Self-Test **25/25**,
+ruff/mypy ohne Befund, Sichtkontrolle der VLEXX-Vorderseite (Umbruch
+„Sachbaerbeiterin Erlösmanagement“, Personal-Nr. sauber darunter).
+
+### Offene Punkte (nicht verifiziert)
+- [ ] Manueller Windows-Lauf/Druck: bei vielen/langen Umbrüchen bleibt der
+      verschobene Inhalt auf der Karte (Kartenkante beachten).
