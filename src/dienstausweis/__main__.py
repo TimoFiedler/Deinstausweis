@@ -97,7 +97,11 @@ def main(argv: list[str] | None = None) -> int:
 
         report = run_selftest()
         print()
-        print(report.to_text())
+        text = report.to_text()
+        try:
+            print(text)
+        except UnicodeEncodeError:      # Windows-Konsole ohne U+2192 & Co.
+            print(text.encode("ascii", "backslashreplace").decode("ascii"))
         return 0 if report.ok else 1
 
     if args.gui_smoke:
