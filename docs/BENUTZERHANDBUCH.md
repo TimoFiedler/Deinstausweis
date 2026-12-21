@@ -18,7 +18,8 @@ Daraus entstehen pro Person zwei Kartenseiten (Vorder- und Rückseite), die als
 Ein **Profil** ist ein benanntes Bündel von Einstellungen und Layouts – z. B.
 „Werk Berlin“ und „Werk München“ mit unterschiedlichen Logos und Texten.
 
-- **Neu / Duplizieren / Löschen** – Schaltflächen im Hauptfenster.
+- **Neu / Duplizieren / Importieren / Exportieren / Löschen** – im Menü **Profil verwalten**
+  des Hauptfensters.
 - **Importieren / Exportieren** – Profile werden als JSON-Datei gespeichert und
   können auf andere Rechner mitgenommen werden.
 - Jedes Profil kann **mehrere Layouts** speichern; das aktive Layout bestimmt
@@ -31,6 +32,8 @@ Anwendung ist damit vollständig portabel (z. B. vom USB-Stick).
 
 Ein Layout besteht immer aus **Vorder- und Rückseite** plus:
 
+- *(Kartengröße, Kartenfarbe, Rückseiten-Art und Foto-Zuschnitt stehen im Konfigurator
+  auf dem Reiter **Karte und Foto**.)*
 - **Kartengröße**: frei wählbar (Breite/Höhe in mm), Vorlage **CR80**
   (85,6 × 53,98 mm), A4, A6, DIN lang oder eigene Maße.
 - **Foto-Fenster**: *Augenhöhe* (Anteil der Foto-Höhe, Standard 42 %),

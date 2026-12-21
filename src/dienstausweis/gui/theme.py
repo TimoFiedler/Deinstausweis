@@ -59,6 +59,15 @@ DEFAULT_UI: dict = {
     **PRESETS["hell"],
 }
 
+# Layout-Tokens (Pixel bei 96 dpi) – die einzige Quelle für Abstände.
+SPACE = {"xs": 2, "s": 4, "m": 8, "l": 12}
+PAD = {                       # Innenabstände (waagerecht, senkrecht)
+    "button": (10, 3), "accent": (12, 4), "cta": (18, 7),
+    "field": (6, 3), "tab": (12, 3), "heading": (6, 3),
+}
+ROW_EXTRA = 8                 # Zeilenhöhe in Tabellen = Schrifthöhe + ROW_EXTRA
+
+
 # Wird von apply_theme() aktualisiert; Bausteine (Karten etc.) lesen daraus.
 CURRENT_UI: dict = dict(DEFAULT_UI)
 
@@ -208,6 +217,16 @@ def _shade(color_hex: str, factor: float) -> str:
     return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
 
 
+def mix(a: str, b: str, anteil: float) -> str:
+    """Mischt zwei #RRGGBB-Farben (anteil = Gewicht von ``b``)."""
+    try:
+        werte = [round(int(a[i:i + 2], 16) * (1 - anteil) + int(b[i:i + 2], 16) * anteil)
+                 for i in (1, 3, 5)]
+    except (ValueError, IndexError):
+        return a
+    return "#{:02x}{:02x}{:02x}".format(*werte)
+
+
 def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     """Wendet das Farbschema auf ein Fenster und alle Unterfenster an."""
     import tkinter as tk
@@ -241,6 +260,13 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     def px(v: float) -> int:
         return int(round(v * sp))
 
+    def pad(name: str) -> tuple[int, int]:
+        return px(PAD[name][0]), px(PAD[name][1])
+
+    from tkinter import font as tkfont
+
+    zeile = tkfont.Font(root=root, font=base_font).metrics("linespace") + px(ROW_EXTRA)
+
     style.configure(".", background=bg, foreground=text, bordercolor=border,
                     darkcolor=_shade(bg, 0.9), lightcolor=_shade(bg, 1.05),
                     fieldbackground=entry_bg, troughcolor=_shade(bg, 0.88),
@@ -250,14 +276,14 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     style.configure("TLabel", background=bg, foreground=text)
     style.configure("TButton", background=surface, foreground=text,
                     focuscolor=_shade(accent, 0.7),  # sichtbarer Fokusring
-                    padding=(px(12), px(8)), font=base_font)
+                    padding=pad("button"), font=base_font)
     style.map("TButton",
               background=[("active", _shade(surface, 0.94)), ("pressed", _shade(surface, 0.88)),
                           ("disabled", _shade(surface, 1.0))],
               foreground=[("active", text), ("pressed", text),
                           ("disabled", ui.get("muted", _shade(text, 1.6)))])
     style.configure("Accent.TButton", background=accent, foreground=ui.get("on_primary", "#ffffff"),
-                    padding=(px(14), px(9)), font=bold_font)
+                    padding=pad("accent"), font=bold_font)
     style.map("Accent.TButton",
               background=[("active", hover), ("pressed", _shade(accent, 0.7)),
                           ("disabled", _shade(accent, 1.4))],
@@ -265,24 +291,24 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
                           ("pressed", ui.get("on_primary", "#ffffff")),
                           ("disabled", _shade(ui.get("on_primary", "#ffffff"), 0.85))])
     style.configure("CTA.TButton", background=accent, foreground=ui.get("on_primary", "#ffffff"),
-                    padding=(px(28), px(14)), font=(family, ui["font_size"] + 2, "bold"))
+                    padding=pad("cta"), font=(family, ui["font_size"] + 1, "bold"))
     style.map("CTA.TButton",
               background=[("active", hover), ("pressed", _shade(accent, 0.7)),
                           ("disabled", _shade(accent, 1.35))],
               foreground=[("disabled", _shade(ui.get("on_primary", "#ffffff"), 0.95))])
     style.configure("Ghost.TButton", background=bg, foreground=text,
-                    padding=(px(12), px(8)), font=base_font)
+                    padding=pad("button"), font=base_font)
     style.map("Ghost.TButton",
               background=[("active", _shade(bg, 0.94)), ("pressed", _shade(bg, 0.88)),
                           ("disabled", bg)],
               foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
     style.configure("TEntry", fieldbackground=entry_bg, foreground=text,
-                    insertcolor=text, padding=(px(10), px(8)))
+                    insertcolor=text, padding=pad("field"))
     style.map("TEntry",
               fieldbackground=[("disabled", _shade(entry_bg, 0.96))],
               foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
     style.configure("TCombobox", fieldbackground=entry_bg, foreground=text,
-                    background=surface, arrowcolor=text, padding=(px(10), px(8)))
+                    background=surface, arrowcolor=text, padding=pad("field"))
     style.map("TCombobox",
               fieldbackground=[("readonly", entry_bg), ("disabled", _shade(entry_bg, 0.96))],
               foreground=[("readonly", text),
@@ -312,20 +338,28 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
     style.configure("TLabelframe.Label", background=bg, foreground=text)
     style.configure("TNotebook", background=bg, bordercolor=border)
     style.configure("TNotebook.Tab", background=_shade(bg, 0.93), foreground=text,
-                    padding=[18, 9], font=bold_font)
+                    padding=pad("tab"), font=bold_font)
     style.map("TNotebook.Tab",
               background=[("selected", surface), ("active", _shade(bg, 0.88))],
               foreground=[("selected", ui.get("title", text))],
               expand=[("selected", [1, 1, 1, 0])])
     style.configure("Treeview", background=surface, foreground=text,
                     fieldbackground=surface, bordercolor=border,
-                    rowheight=px(30), font=base_font)
+                    rowheight=zeile, font=base_font)
     style.map("Treeview",
               background=[("selected", accent)],
               foreground=[("selected", "#ffffff")])
     style.configure("Treeview.Heading", background=_shade(bg, 0.9), foreground=text,
-                    font=bold_font, padding=(px(8), px(8)))
+                    font=bold_font, padding=pad("heading"))
     style.map("Treeview.Heading", background=[("active", _shade(bg, 0.86))])
+    style.configure("TMenubutton", background=surface, foreground=text,
+                    arrowcolor=text, padding=pad("button"))
+    style.map("TMenubutton", background=[("active", _shade(surface, 0.94))])
+    muted = ui.get("muted", text)
+    style.configure("Muted.TLabel", foreground=muted)
+    style.configure("Section.TLabel", font=bold_font, foreground=ui.get("title", text))
+    style.configure("Title.TLabel", font=(family, ui["font_size"] + 3, "bold"),
+                    foreground=ui.get("title", text))
     style.configure("Vertical.TScrollbar", background=_shade(bg, 0.92),
                     troughcolor=bg, arrowcolor=text, bordercolor=bg)
     style.configure("Horizontal.TScrollbar", background=_shade(bg, 0.92),

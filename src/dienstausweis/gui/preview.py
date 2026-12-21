@@ -86,17 +86,20 @@ class PreviewDialog(tk.Toplevel):
         ttk.Spinbox(reihe, from_=50, to=250, increment=5, width=6,
                     textvariable=self.zoom).pack(side="left", padx=(2, 12))
 
-        ttk.Button(reihe, text="Neu berechnen", command=self._neu_berechnen).pack(side="left", padx=2)
-        ttk.Button(reihe, text="Zurücksetzen", command=self._zuruecksetzen).pack(side="left", padx=2)
-        ttk.Button(reihe, text="Korrektur speichern", command=self._speichern).pack(side="left", padx=2)
-        ttk.Button(reihe, text="Schließen", command=self.close).pack(side="right")
+        tasten = ttk.Frame(self.korrektur)
+        tasten.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Button(tasten, text="Neu berechnen", command=self._neu_berechnen).pack(side="left")
+        ttk.Button(tasten, text="Zurücksetzen", command=self._zuruecksetzen).pack(side="left", padx=4)
+        ttk.Button(tasten, text="Korrektur speichern", style="Accent.TButton",
+                   command=self._speichern).pack(side="left")
+        ttk.Button(tasten, text="Schließen", command=self.close).pack(side="right")
 
         self.status = ttk.Label(self, text="", anchor="w")
         self.status.pack(fill="x", padx=12, pady=(0, 8))
 
         self._load()
         self._anwenden()
-        show_window(self, master, 1000, 640, 720, 480)
+        show_window(self, master, 960, 600, 640, 440)
 
     # ------------------------------------------------------------------
     def _load(self) -> None:
@@ -109,7 +112,7 @@ class PreviewDialog(tk.Toplevel):
             self.zoom.set(str(int(round(float(gespeichert.get("zoom", 1.0)) * 100))))
             try:
                 source = load_image(self.record.photo_path)
-                self._zeige(self.source_label, fit_image(source, 420, 460))
+                self._zeige(self.source_label, fit_image(source, 300, 380))
                 self.status.configure(text=f"Quelle: {Path(self.record.photo_path).name}")
             except Exception as exc:
                 self.status.configure(text=f"Quellfoto konnte nicht geladen werden: {exc}")
@@ -138,7 +141,7 @@ class PreviewDialog(tk.Toplevel):
             # Karte ohne Foto trotzdem zeigen
             karte = render_side(self.layout, "front", self.record.person, None,
                                 dpi=VORSCHAU_DPI, scale=0.5, logo=self._logo)
-            self._zeige(self.card_label, fit_image(karte, 420, 300))
+            self._zeige(self.card_label, fit_image(karte, 300, 220))
             return
         (off_x, off_y), zoom = self._werte()
         win_w, win_h = photo_window_of(self.layout)
@@ -153,11 +156,11 @@ class PreviewDialog(tk.Toplevel):
             crop_offset=(off_x, off_y), crop_zoom=zoom,
         )
         if ergebnis.image is not None:
-            self._zeige(self.crop_label, fit_image(ergebnis.image, 300, 420))
+            self._zeige(self.crop_label, fit_image(ergebnis.image, 260, 380))
             karte = render_side(self.layout, "front", self.record.person,
                                 ergebnis.image, dpi=VORSCHAU_DPI, scale=0.5,
                                 logo=self._logo)
-            self._zeige(self.card_label, fit_image(karte, 420, 300))
+            self._zeige(self.card_label, fit_image(karte, 300, 220))
             self.status.configure(
                 text=f"{ergebnis.status}: {ergebnis.message}")
         else:

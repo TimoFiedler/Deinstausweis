@@ -102,3 +102,33 @@ def test_dupliziertes_element_behaelt_versatz(configurator):
     x = configurator.selected.x_mm
     configurator._apply_props()
     assert configurator.selected.x_mm == pytest.approx(x, abs=0.05)
+
+
+def test_konfigurator_passt_in_das_fenster(configurator, root):
+    """Vorher: 1931 px Platzbedarf bei 1240 px Fenster, Speichern/Schließen unsichtbar."""
+    root.update()
+    assert configurator.winfo_reqwidth() <= configurator.winfo_width()
+
+
+def test_einstellungen_untere_leiste_sichtbar(root, settings):
+    from dienstausweis.gui.dialogs import SettingsDialog
+
+    dialog = SettingsDialog(root, settings)
+    dialog._zeige_seite("Berechtigungen")
+    root.update()
+    leiste = [w for w in dialog.winfo_children() if w.winfo_manager() == "pack"
+              and w.pack_info().get("side") == "bottom"]
+    assert leiste and leiste[0].winfo_viewable()
+    assert leiste[0].winfo_y() + leiste[0].winfo_height() <= dialog.winfo_height()
+
+
+def test_kreuz_zeigt_nur_passende_eigenschaften(configurator, root):
+    from dienstausweis.models import LayoutElement
+
+    kreuz = LayoutElement(type="kreuz", field="berechtigungen.Presse")
+    configurator._elements().append(kreuz)
+    configurator.selected = kreuz
+    configurator._load_props()
+    root.update()
+    assert configurator.prop_rows["marke"].winfo_manager()
+    assert not configurator.prop_rows["font_family"].winfo_manager()

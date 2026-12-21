@@ -23,8 +23,10 @@ from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
 from ..rendering import _is_wahrwert as _ist_wahr
 from ..rendering import available_font_families, render_side
-from .common import ColorButton, LabeledEntry, mm_to_px_str
+from .common import ColorButton, ScrollFrame, Tooltip, mm_to_px_str, wrap_label
+from .dpi import scale_factor
 from .guides import abstands_hinweise, nachbar_kanten, referenz_abstaende, schnapp_achse
+from .theme import SPACE
 from .windows import on_mousewheel, show_window
 
 CARD_PRESETS = {
@@ -44,6 +46,42 @@ ELEMENT_LABELS = {
 
 PREVIEW_DPI = 96
 STATIC_CROSS_FIELD_LABEL = "— statisch —"
+
+# Eigenschaftszeilen je Elementtyp (entspricht dem, was rendering.py auswertet)
+ROWS_ALL = ("h_pos", "pos", "size", "px", "visible", "apply")
+_TEXT_ROWS = ("h_content", "text", "field", "h_font", "font_family", "font_size", "style",
+              "align", "valign", "wrap", "line_spacing", "padding", "h_look", "color")
+_SHAPE_ROWS = ("h_look", "fill", "border", "border_width")
+ROWS_BY_TYPE = {
+    "text": _TEXT_ROWS,
+    "field": _TEXT_ROWS,
+    "image": ("h_content", "src"),
+    "photo": ("h_look", "border", "border_width", "radius"),
+    "kreuz": ("h_content", "field", "marke", "checked", "color", "radius", *_SHAPE_ROWS),
+    "rect": (*_SHAPE_ROWS, "radius"),
+    "ellipse": _SHAPE_ROWS,
+    "line": _SHAPE_ROWS,
+}
+
+
+def _num(value: float) -> str:
+    return f"{round(float(value), 2):g}"
+
+
+class _Zahl:
+    """Zahleneingabe mit den Methoden get_float/set."""
+
+    def __init__(self, var: tk.StringVar):
+        self.var = var
+
+    def get_float(self, default: float = 0.0) -> float:
+        try:
+            return float(self.var.get().strip().replace(",", "."))
+        except ValueError:
+            return default
+
+    def set(self, value) -> None:
+        self.var.set(str(value))
 LEGACY_LIST_FIELDS = ("flex_items", "kuerzel", "kuerzel_klartext")
 
 
@@ -93,125 +131,84 @@ class LayoutConfigurator(tk.Toplevel):
     # Aufbau
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
+        gap, side = SPACE["s"], SPACE["m"]
+        px = scale_factor(self)
+
+        # --- Kopfzeile: Layout wählen/verwalten, Seite, Speichern --------
         top = ttk.Frame(self)
-        top.pack(fill="x", padx=6, pady=4)
-
-        ttk.Label(top, text="Layout:").pack(side="left")
+        top.pack(fill="x", padx=side, pady=side)
+        ttk.Label(top, text="Layout").pack(side="left")
         self.name_var = tk.StringVar(value=self.layout.name)
-        ttk.Entry(top, textvariable=self.name_var, width=22).pack(side="left", padx=4)
-        ttk.Button(top, text="Neues Layout", command=self._new_layout).pack(side="left", padx=2)
-        ttk.Button(top, text="Duplizieren", command=self._dup_layout).pack(side="left", padx=2)
-        ttk.Button(top, text="Löschen", command=self._del_layout).pack(side="left", padx=2)
-        ttk.Button(top, text="Layout importieren …", command=self._import_layout).pack(side="left", padx=2)
-        ttk.Button(top, text="Layout exportieren …", command=self._export_layout).pack(side="left", padx=2)
-
-        ttk.Label(top, text="   Seite:").pack(side="left")
+        ttk.Entry(top, textvariable=self.name_var, width=20).pack(side="left", padx=gap)
+        manage = ttk.Menubutton(top, text="Verwalten")
+        menu = tk.Menu(manage, tearoff=0)
+        for text, cmd in (("Neues Layout", self._new_layout), ("Duplizieren", self._dup_layout),
+                          ("Importieren …", self._import_layout),
+                          ("Exportieren …", self._export_layout), (None, None),
+                          ("Löschen …", self._del_layout)):
+            if text is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=text, command=cmd)
+        manage["menu"] = menu
+        manage.pack(side="left")
         self.side_var = tk.StringVar(value="front")
-        ttk.Radiobutton(top, text="Vorderseite", variable=self.side_var, value="front",
-                        command=self._on_side).pack(side="left")
-        ttk.Radiobutton(top, text="Rückseite", variable=self.side_var, value="back",
-                        command=self._on_side).pack(side="left")
-        ttk.Label(top, text="  Rückseiten-Art:").pack(side="left")
-        self.back_format_var = tk.StringVar(value=self.layout.back_format)
-        cb = ttk.Combobox(top, textvariable=self.back_format_var, width=12,
-                          values=("auto", "flex", "laenderbahn"), state="readonly")
-        cb.pack(side="left")
-        cb.bind("<<ComboboxSelected>>", lambda e: self._apply_back_format())
+        for text, value in (("Vorderseite", "front"), ("Rückseite", "back")):
+            ttk.Radiobutton(top, text=text, variable=self.side_var, value=value,
+                            command=self._on_side).pack(side="left", padx=(side * 2, 0))
+        ttk.Button(top, text="Schließen", command=self.close).pack(side="right")
+        ttk.Button(top, text="Speichern", style="Accent.TButton",
+                   command=self.save).pack(side="right", padx=gap)
 
-        ttk.Button(top, text="Speichern", command=self.save).pack(side="right", padx=3)
-        ttk.Button(top, text="Schließen", command=self.close).pack(side="right", padx=3)
+        # --- Drei Spalten: Elemente | Vorschau | Eigenschaften ------------
+        main = ttk.Frame(self)
+        main.pack(fill="both", expand=True, padx=side, pady=(0, side))
+        main.columnconfigure(0, minsize=int(200 * px))
+        main.columnconfigure(1, weight=1)
+        main.columnconfigure(2, minsize=int(310 * px))
+        main.rowconfigure(0, weight=1)
 
-        # --- Kartengröße / Foto-Fenster ---------------------------------
-        opts = ttk.Frame(self)
-        opts.pack(fill="x", padx=6, pady=2)
-        ttk.Label(opts, text="Kartengröße:").pack(side="left")
-        self.preset_var = tk.StringVar(value="CR80 (85,6 x 53,98 mm)")
-        preset = ttk.Combobox(opts, textvariable=self.preset_var, width=24,
-                              values=list(CARD_PRESETS), state="readonly")
-        preset.pack(side="left", padx=4)
-        preset.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
-
-        self.card_w = LabeledEntry(opts, "Breite:", unit="mm")
-        self.card_w.pack(side="left", padx=2)
-        self.card_h = LabeledEntry(opts, "Höhe:", unit="mm")
-        self.card_h.pack(side="left", padx=2)
-        self.card_w.set(self.layout.card.get("width_mm", 85.6))
-        self.card_h.set(self.layout.card.get("height_mm", 53.98))
-        for entry in (self.card_w, self.card_h):
-            entry.entry.bind("<Return>", lambda e: self._apply_card_size())
-            entry.entry.bind("<FocusOut>", lambda e: self._apply_card_size())
-
-        ttk.Label(opts, text=" Kartenfläche:").pack(side="left")
-        self.card_bg_btn = ColorButton(opts, self.layout.card.get("background", "#ffffff"),
-                                       command=self._apply_card_look)
-        self.card_bg_btn.pack(side="left", padx=2)
-        ttk.Label(opts, text="Rundung:").pack(side="left")
-        self.card_radius_var = tk.StringVar(
-            value=f"{float(self.layout.card.get('corner_radius_mm', 0.0)):.1f}")
-        ttk.Entry(opts, textvariable=self.card_radius_var, width=5).pack(side="left")
-        ttk.Label(opts, text="mm").pack(side="left")
-        self.card_radius_var.trace_add("write", lambda *_a: self._apply_card_look())
-
-        ttk.Label(opts, text="  Augenhöhe:").pack(side="left")
-        self.eye_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('eye_height_ratio', 0.42)) * 100:.0f}")
-        ttk.Entry(opts, textvariable=self.eye_var, width=4).pack(side="left")
-        ttk.Label(opts, text="%").pack(side="left")
-        ttk.Label(opts, text=" Kopfabstand:").pack(side="left")
-        self.head_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('head_margin_mm', 3.0)):.1f}")
-        ttk.Entry(opts, textvariable=self.head_var, width=5).pack(side="left")
-        ttk.Label(opts, text="mm").pack(side="left")
-        ttk.Label(opts, text=" Gesichtshöhe:").pack(side="left")
-        self.fill_var = tk.StringVar(value=f"{float(self.layout.photo_window.get('face_fill_ratio', 0.7)) * 100:.0f}")
-        ttk.Entry(opts, textvariable=self.fill_var, width=4).pack(side="left")
-        ttk.Label(opts, text="% der Foto-Höhe").pack(side="left")
-        for var, handler in ((self.eye_var, self._apply_photo_window),
-                             (self.head_var, self._apply_photo_window),
-                             (self.fill_var, self._apply_photo_window)):
-            var.trace_add("write", lambda *_a, h=handler: h())
-
-        # --- Hauptspalten ----------------------------------------------
-        main = ttk.Panedwindow(self, orient="horizontal")
-        main.pack(fill="both", expand=True, padx=6, pady=4)
-
-        # Elementliste
         left = ttk.Frame(main)
-        main.add(left, weight=1)
-        ttk.Label(left, text="Elemente").pack(anchor="w")
-        self.listbox = tk.Listbox(left, height=18, exportselection=False)
-        self.listbox.pack(fill="both", expand=True)
+        left.grid(row=0, column=0, sticky="nsew")
+        ttk.Label(left, text="Elemente", style="Section.TLabel").pack(anchor="w")
+        self.new_type_var = tk.StringVar(value="text")
+        add = ttk.Menubutton(left, text="Element hinzufügen")
+        add_menu = tk.Menu(add, tearoff=0)
+        for key, text in ELEMENT_LABELS.items():
+            add_menu.add_command(
+                label=text,
+                command=lambda k=key: (self.new_type_var.set(k), self._add_element()))
+        add["menu"] = add_menu
+        btn_row = ttk.Frame(left)
+        btn_row.pack(side="bottom", fill="x")
+        add.pack(side="bottom", fill="x", pady=gap)
+        btn_row.columnconfigure((0, 1), weight=1, uniform="btn")
+        for i, (text, cmd) in enumerate((
+                ("Duplizieren", self._dup_element), ("Entfernen", self._del_element),
+                ("↑ Hinter", lambda: self._move_element(-1)),
+                ("↓ Vor", lambda: self._move_element(1)))):
+            button = ttk.Button(btn_row, text=text, width=1, command=cmd)
+            button.grid(row=i // 2, column=i % 2, sticky="ew", padx=1, pady=1)
+            if i >= 2:
+                Tooltip(button, "Ebene: nach hinten bzw. nach vorn verschieben")
+        self.listbox = tk.Listbox(left, height=4, width=1, exportselection=False,
+                                  highlightthickness=0, activestyle="none")
+        self.listbox.pack(fill="both", expand=True, pady=(gap, 0))
         self.listbox.bind("<<ListboxSelect>>", lambda e: self._on_select())
 
-        add_row = ttk.Frame(left)
-        add_row.pack(fill="x", pady=2)
-        self.new_type_var = tk.StringVar(value="text")
-        ttk.Combobox(add_row, textvariable=self.new_type_var, width=14, state="readonly",
-                     values=list(ELEMENT_LABELS)).pack(side="left")
-        ttk.Button(add_row, text="Hinzufügen", command=self._add_element).pack(side="left", padx=2)
-
-        btn_row = ttk.Frame(left)
-        btn_row.pack(fill="x", pady=2)
-        ttk.Button(btn_row, text="Duplizieren", command=self._dup_element).pack(side="left", padx=1)
-        ttk.Button(btn_row, text="Entfernen", command=self._del_element).pack(side="left", padx=1)
-        ttk.Button(btn_row, text="↑", width=2, command=lambda: self._move_element(-1)).pack(side="left")
-        ttk.Button(btn_row, text="↓", width=2, command=lambda: self._move_element(1)).pack(side="left")
-
-        # Vorschau
         center = ttk.Frame(main)
-        main.add(center, weight=4)
+        center.grid(row=0, column=1, sticky="nsew", padx=side)
         werkzeug = ttk.Frame(center)
-        werkzeug.pack(fill="x", pady=(0, 2))
-        self.undo_btn = ttk.Button(werkzeug, text="⟲ Rückgängig", width=14,
-                                   command=self.undo)
+        werkzeug.pack(fill="x", pady=(0, gap))
+        self.undo_btn = ttk.Button(werkzeug, text="Rückgängig", command=self.undo)
         self.undo_btn.pack(side="left")
-        self.redo_btn = ttk.Button(werkzeug, text="⟳ Wiederholen", width=14,
-                                   command=self.redo)
-        self.redo_btn.pack(side="left", padx=(4, 12))
-        ttk.Checkbutton(werkzeug, text="Raster & Einrasten (1 mm)",
-                        variable=self.snap_var,
-                        command=self._redraw).pack(side="left")
-        ttk.Label(werkzeug, text="  Strg+Z / Strg+Y").pack(side="left")
-        self.canvas = tk.Canvas(center, background="#e8e8e8", highlightthickness=1,
-                                highlightbackground="#aaaaaa")
+        self.redo_btn = ttk.Button(werkzeug, text="Wiederholen", command=self.redo)
+        self.redo_btn.pack(side="left", padx=gap)
+        ttk.Checkbutton(werkzeug, text="Raster 1 mm", variable=self.snap_var,
+                        command=self._redraw).pack(side="left", padx=gap)
+        Tooltip(self.undo_btn, "Strg+Z")
+        Tooltip(self.redo_btn, "Strg+Y")
+        self.canvas = tk.Canvas(center, width=1, height=1, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<ButtonPress-1>", self._on_canvas_press)
         self.canvas.bind("<B1-Motion>", self._on_canvas_drag)
@@ -222,120 +219,181 @@ class LayoutConfigurator(tk.Toplevel):
         self.bind("<Control-Shift-Z>", lambda e: self.redo())
         self._update_undo_buttons()
 
-        # Eigenschaften
-        right = ttk.Frame(main)
-        main.add(right, weight=2)
-        self._build_properties(right)
+        tabs = ttk.Notebook(main)
+        tabs.grid(row=0, column=2, sticky="nsew")
+        element_tab, card_tab = ScrollFrame(tabs), ScrollFrame(tabs)
+        tabs.add(element_tab, text="Element")
+        tabs.add(card_tab, text="Karte und Foto")
+        self._build_card_settings(card_tab.inner)
+        self._property_scroll = element_tab
+        self.property_canvas = element_tab.canvas
+        self._build_properties(element_tab.inner)
+
+    def _build_card_settings(self, parent) -> None:
+        """Karteneinstellungen (selten gebraucht, daher eigener Reiter)."""
+        form = ttk.Frame(parent)
+        form.pack(fill="x", padx=SPACE["m"], pady=SPACE["m"])
+        form.columnconfigure(1, weight=1)
+        zeile = [0]
+
+        def row(text: str, widget: tk.Widget, unit: str = "") -> None:
+            ttk.Label(form, text=text).grid(row=zeile[0], column=0, sticky="w",
+                                            pady=SPACE["xs"], padx=(0, SPACE["m"]))
+            widget.grid(row=zeile[0], column=1, sticky="ew", pady=SPACE["xs"])
+            ttk.Label(form, text=unit).grid(row=zeile[0], column=2, sticky="w", padx=SPACE["s"])
+            zeile[0] += 1
+
+        def section(text: str) -> None:
+            ttk.Label(form, text=text, style="Section.TLabel").grid(
+                row=zeile[0], column=0, columnspan=3, sticky="w", pady=(SPACE["l"], SPACE["xs"]))
+            zeile[0] += 1
+
+        self.preset_var = tk.StringVar(value="CR80 (85,6 x 53,98 mm)")
+        preset = ttk.Combobox(form, textvariable=self.preset_var, width=12,
+                              values=list(CARD_PRESETS), state="readonly")
+        preset.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+        row("Format", preset)
+        for attr, text, key, default in (("card_w", "Breite", "width_mm", 85.6),
+                                         ("card_h", "Höhe", "height_mm", 53.98)):
+            var = tk.StringVar(value=str(self.layout.card.get(key, default)))
+            entry = ttk.Entry(form, textvariable=var, width=8)
+            entry.bind("<Return>", lambda e: self._apply_card_size())
+            entry.bind("<FocusOut>", lambda e: self._apply_card_size())
+            setattr(self, attr, _Zahl(var))
+            row(text, entry, "mm")
+        self.card_bg_btn = ColorButton(form, self.layout.card.get("background", "#ffffff"),
+                                       command=self._apply_card_look)
+        row("Kartenfarbe", self.card_bg_btn)
+        self.card_radius_var = tk.StringVar(
+            value=f"{float(self.layout.card.get('corner_radius_mm', 0.0)):.1f}")
+        row("Eckenrundung", ttk.Entry(form, textvariable=self.card_radius_var, width=8), "mm")
+        self.card_radius_var.trace_add("write", lambda *_a: self._apply_card_look())
+        self.back_format_var = tk.StringVar(value=self.layout.back_format)
+        back = ttk.Combobox(form, textvariable=self.back_format_var, width=12,
+                            values=("auto", "flex", "laenderbahn"), state="readonly")
+        back.bind("<<ComboboxSelected>>", lambda e: self._apply_back_format())
+        row("Rückseiten-Art", back)
+
+        section("Foto-Zuschnitt")
+        pw = self.layout.photo_window
+        for attr, text, key, default, factor, unit in (
+                ("eye_var", "Augenhöhe", "eye_height_ratio", 0.42, 100, "%"),
+                ("head_var", "Kopfabstand", "head_margin_mm", 3.0, 1, "mm"),
+                ("fill_var", "Gesichtshöhe", "face_fill_ratio", 0.7, 100, "%")):
+            var = tk.StringVar(value=f"{float(pw.get(key, default)) * factor:g}")
+            setattr(self, attr, var)
+            row(text, ttk.Entry(form, textvariable=var, width=8), unit)
+            var.trace_add("write", lambda *_a: self._apply_photo_window())
 
     def _build_properties(self, parent) -> None:
         self.props = {}
+        self._cross_field_choice_map: dict[str, str] = {}
         self.prop_rows: dict[str, ttk.Frame] = {}
         self.prop_labels: dict[str, ttk.Label] = {}
-        self._cross_field_choice_map: dict[str, str] = {}
-        ttk.Label(parent, text="Eigenschaften").pack(anchor="w")
+        self._row_order: list[str] = []
+        gap = SPACE["s"]
 
-        body = ttk.Frame(parent)
-        body.pack(fill="both", expand=True)
-        try:
-            from .theme import resolve_ui
+        frame = ttk.Frame(parent)
+        frame.pack(fill="x", padx=SPACE["m"], pady=SPACE["s"])
+        self.props["type_label"] = ttk.Label(frame, style="Title.TLabel")
+        self.props["type_label"].pack(anchor="w")
+        self._hint = wrap_label(ttk.Label(
+            frame, style="Muted.TLabel",
+            text="Ein Element in der Liste oder in der Vorschau anklicken."))
 
-            canvas_bg = resolve_ui(self.settings)["background"]
-        except Exception:
-            canvas_bg = "#F3F6FB"
-        self.property_canvas = tk.Canvas(
-            body, background=canvas_bg, borderwidth=0, highlightthickness=0)
-        self.property_canvas.ui_key = "background"
-        self.property_canvas.is_scroll_canvas = True
-        self.property_scrollbar = ttk.Scrollbar(
-            body, orient="vertical", command=self.property_canvas.yview)
-        self.property_canvas.configure(yscrollcommand=self.property_scrollbar.set)
-        self.property_scrollbar.pack(side="right", fill="y")
-        self.property_canvas.pack(side="left", fill="both", expand=True)
-        frame = ttk.Frame(self.property_canvas)
-        self._property_window = self.property_canvas.create_window(
-            (0, 0), window=frame, anchor="nw")
-        frame.bind(
-            "<Configure>",
-            lambda _event: self.property_canvas.configure(
-                scrollregion=self.property_canvas.bbox("all")),
-        )
-        self.property_canvas.bind(
-            "<Configure>",
-            lambda event: self.property_canvas.itemconfigure(
-                self._property_window, width=event.width),
-        )
-
-        def row(label: str, widget_factory, key: str = "") -> tk.Widget:
+        def new_row(key: str) -> ttk.Frame:
             r = ttk.Frame(frame)
-            r.pack(fill="x", pady=1)
-            label_widget = ttk.Label(r, text=label, width=15, anchor="w")
+            self.prop_rows[key] = r
+            self._row_order.append(key)
+            return r
+
+        def heading(key: str, text: str) -> None:
+            ttk.Label(new_row(key), text=text, style="Section.TLabel").pack(
+                anchor="w", pady=(SPACE["m"], 0))
+
+        def row(key: str, label: str, widget_factory, extra=None) -> tk.Widget:
+            r = new_row(key)
+            label_widget = ttk.Label(r, text=label, width=14, anchor="w")
             label_widget.pack(side="left")
-            if key:
-                self.prop_rows[key] = r
-                self.prop_labels[key] = label_widget
+            self.prop_labels[key] = label_widget
             widget = widget_factory(r)
-            if isinstance(widget, (ttk.Entry, tk.Entry, ttk.Combobox)):
+            if isinstance(widget, (ttk.Entry, ttk.Combobox)):
                 widget.pack(side="left", fill="x", expand=True)
             else:
                 widget.pack(side="left")
+            if extra:
+                extra(r).pack(side="left", padx=gap)
             return widget
 
-        self.props["type_label"] = row("Typ:", lambda r: ttk.Label(r, text="-"))
+        def pair(key: str, items) -> None:
+            r = new_row(key)
+            r.columnconfigure((1, 3), weight=1, uniform="pair")
+            for col, (prop, text) in enumerate(items):
+                ttk.Label(r, text=text).grid(row=0, column=2 * col, padx=(0, gap))
+                self.props[prop] = ttk.Entry(r, width=5)
+                self.props[prop].grid(row=0, column=2 * col + 1, sticky="ew",
+                                      padx=(0, SPACE["m"]))
 
-        self.props["x"] = row("X (mm):", lambda r: ttk.Entry(r, width=8))
-        self.props["y"] = row("Y (mm):", lambda r: ttk.Entry(r, width=8))
-        self.props["w"] = row("Breite (mm):", lambda r: ttk.Entry(r, width=8))
-        self.props["h"] = row("Höhe (mm):", lambda r: ttk.Entry(r, width=8))
-        self.px_label = row("Pixel @300dpi:", lambda r: ttk.Label(r, text="-"))
+        heading("h_pos", "Position und Größe (mm)")
+        pair("pos", (("x", "X"), ("y", "Y")))
+        pair("size", (("w", "B"), ("h", "H")))
+        self.px_label = ttk.Label(new_row("px"), style="Muted.TLabel")
+        self.px_label.pack(anchor="w")
 
-        self.props["text"] = row("Text:", lambda r: ttk.Entry(r), key="text")
-        self.props["field"] = row("Feld:", lambda r: ttk.Combobox(
-            r, values=self._field_values()), key="field")
-        self.props["src"] = row("Bilddatei:", lambda r: ttk.Entry(r))
+        heading("h_content", "Inhalt")
+        self.props["text"] = row("text", "Text", lambda r: ttk.Entry(r, width=8))
+        self.props["field"] = row("field", "Feld", lambda r: ttk.Combobox(
+            r, width=8, values=self._field_values()))
+        self.props["src"] = row("src", "Bilddatei", lambda r: ttk.Entry(r, width=8))
+        self.props["marke"] = row("marke", "Marke", lambda r: ttk.Combobox(
+            r, width=8, values=("kreuz", "haken", "punkt")))
+        self.props["checked_var"] = tk.BooleanVar(value=False)
+        self.props["checked_box"] = row("checked", "Standard", lambda r: ttk.Checkbutton(
+            r, text="gesetzt", variable=self.props["checked_var"]))
 
-        self.props["font_family"] = row("Schriftart:", lambda r: ttk.Combobox(
-            r, values=available_font_families()))
-        self.props["font_size_pt"] = row("Schriftgröße:", lambda r: ttk.Entry(r, width=8))
+        heading("h_font", "Schrift")
+        self.props["font_family"] = row("font_family", "Schriftart", lambda r: ttk.Combobox(
+            r, width=8, values=available_font_families()))
+        self.props["font_size_pt"] = row("font_size", "Größe (pt)",
+                                         lambda r: ttk.Entry(r, width=8))
         self.props["bold_var"] = tk.BooleanVar(value=False)
         self.props["italic_var"] = tk.BooleanVar(value=False)
-        row("Schriftschnitt:", lambda r: ttk.Checkbutton(
-            r, text="fett", variable=self.props["bold_var"]))
-        row("", lambda r: ttk.Checkbutton(
-            r, text="kursiv", variable=self.props["italic_var"]))
-
-        self.props["color_btn"] = row("Textfarbe:", lambda r: ColorButton(r, "#000000"))
-        self.props["align"] = row("Ausrichtung:", lambda r: ttk.Combobox(
+        row("style", "Schnitt", lambda r: ttk.Checkbutton(
+            r, text="fett", variable=self.props["bold_var"]),
+            lambda r: ttk.Checkbutton(r, text="kursiv", variable=self.props["italic_var"]))
+        self.props["align"] = row("align", "Ausrichtung", lambda r: ttk.Combobox(
             r, values=ALIGN_VALUES, width=8, state="readonly"))
-        self.props["valign"] = row("Vertikal:", lambda r: ttk.Combobox(
+        self.props["valign"] = row("valign", "Vertikal", lambda r: ttk.Combobox(
             r, values=VALIGN_VALUES, width=8, state="readonly"))
-
         self.props["wrap_var"] = tk.BooleanVar(value=True)
-        row("Zeilenumbruch:", lambda r: ttk.Checkbutton(
+        row("wrap", "Umbruch", lambda r: ttk.Checkbutton(
             r, text="aktiv", variable=self.props["wrap_var"]))
-        self.props["line_spacing"] = row("Zeilenabstand:", lambda r: ttk.Entry(r, width=8))
-        self.props["padding_mm"] = row("Innenabstand:", lambda r: ttk.Entry(r, width=8))
+        self.props["line_spacing"] = row("line_spacing", "Zeilenabstand",
+                                         lambda r: ttk.Entry(r, width=8))
+        self.props["padding_mm"] = row("padding", "Innenabstand", lambda r: ttk.Entry(r, width=8))
 
-        self.props["fill_btn"] = row("Füllfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
-        self.props["border_btn"] = row("Rahmenfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
-        self.props["border_width_mm"] = row("Rahmenstärke:", lambda r: ttk.Entry(r, width=8))
-        self.props["corner_radius_mm"] = row("Rundung:", lambda r: ttk.Entry(r, width=8))
-        self.props["marke"] = row("Marke:", lambda r: ttk.Combobox(
-            r, values=("kreuz", "haken", "punkt")), key="marke")
-        self.props["checked_var"] = tk.BooleanVar(value=False)
-        self.props["checked_box"] = row("Standard:", lambda r: ttk.Checkbutton(
-            r, text="gesetzt", variable=self.props["checked_var"]), key="checked")
+        heading("h_look", "Farbe und Rahmen")
+        self.props["color_btn"] = row("color", "Textfarbe", lambda r: ColorButton(r, "#000000"))
+
+        def empty(key: str):
+            return lambda r: ttk.Button(
+                r, text="Ohne", command=lambda: (self.props[key].set(""), self._apply_props()))
+
+        self.props["fill_btn"] = row("fill", "Füllfarbe",
+                                     lambda r: ColorButton(r, "", allow_empty=True),
+                                     empty("fill_btn"))
+        self.props["border_btn"] = row("border", "Rahmenfarbe",
+                                       lambda r: ColorButton(r, "", allow_empty=True),
+                                       empty("border_btn"))
+        self.props["border_width_mm"] = row("border_width", "Rahmenstärke",
+                                            lambda r: ttk.Entry(r, width=8))
+        self.props["corner_radius_mm"] = row("radius", "Rundung", lambda r: ttk.Entry(r, width=8))
 
         self.props["visible_var"] = tk.BooleanVar(value=True)
-        row("Sichtbar:", lambda r: ttk.Checkbutton(
-            r, text="sichtbar", variable=self.props["visible_var"]), key="visible")
-
-        clear_row = ttk.Frame(frame)
-        clear_row.pack(fill="x", pady=4)
-        ttk.Button(clear_row, text="Füllfarbe entfernen",
-                   command=lambda: self.props["fill_btn"].set("")).pack(side="left", padx=1)
-        ttk.Button(clear_row, text="Rahmen entfernen",
-                   command=lambda: self.props["border_btn"].set("")).pack(side="left", padx=1)
-        ttk.Button(frame, text="Werte übernehmen", command=self._apply_props).pack(fill="x", pady=6)
+        row("visible", "Sichtbar", lambda r: ttk.Checkbutton(
+            r, text="sichtbar", variable=self.props["visible_var"]))
+        ttk.Button(new_row("apply"), text="Werte übernehmen",
+                   command=self._apply_props).pack(fill="x", pady=(SPACE["m"], 0))
 
         for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
                     "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
@@ -348,6 +406,25 @@ class LayoutConfigurator(tk.Toplevel):
             self.props[key].trace_add("write", lambda *_a: self._apply_props())
         for key in ("color_btn", "fill_btn", "border_btn"):
             self.props[key].configure(command=self._apply_props)
+        self._show_rows(None)
+
+    def _show_rows(self, element: LayoutElement | None, static_cross: bool = False) -> None:
+        """Zeigt nur die Eigenschaften, die beim Elementtyp eine Wirkung haben."""
+        visible = set()
+        if element is None:
+            self.props["type_label"].configure(text="")
+            self._hint.pack(fill="x")
+        else:
+            self._hint.pack_forget()
+            visible = set(ROWS_ALL) | set(ROWS_BY_TYPE.get(element.type, ()))
+            if element.type == "kreuz" and not static_cross:
+                visible.discard("checked")
+        for key in self._row_order:
+            self.prop_rows[key].pack_forget()
+        for key in self._row_order:
+            if key in visible:
+                self.prop_rows[key].pack(fill="x", pady=SPACE["xs"])
+        self._property_scroll.refresh()
 
     def _on_property_mousewheel(self, event) -> None:
         event.widget = self.property_canvas
@@ -430,33 +507,23 @@ class LayoutConfigurator(tk.Toplevel):
 
         return options, selected, choice_map
 
-    def _set_property_row_visible(self, key: str, visible: bool, *, before: str = "") -> None:
-        row = self.prop_rows[key]
-        if visible and not row.winfo_manager():
-            if before:
-                row.pack(fill="x", pady=1, before=self.prop_rows[before])
-            else:
-                row.pack(fill="x", pady=1)
-        elif not visible and row.winfo_manager():
-            row.pack_forget()
-
     def _configure_element_field(self, element: LayoutElement) -> None:
         field_widget = self.props["field"]
+        static_cross = False
         if element.type == "kreuz":
             options, selected, self._cross_field_choice_map = self._kreuz_field_choices(element)
             field_widget.configure(values=options, state="readonly")
             field_widget.set(selected)
-            self.prop_labels["field"].configure(text="Berechtigung:")
-            self._set_property_row_visible("text", False)
-            self._set_property_row_visible(
-                "checked", selected == STATIC_CROSS_FIELD_LABEL, before="visible")
+            self.prop_labels["field"].configure(text="Berechtigung")
+            self.prop_labels["color"].configure(text="Farbe der Marke")
+            static_cross = selected == STATIC_CROSS_FIELD_LABEL
         else:
             self._cross_field_choice_map = {}
             field_widget.configure(values=self._field_values(), state="normal")
             field_widget.set(element.field)
-            self.prop_labels["field"].configure(text="Feld:")
-            self._set_property_row_visible("text", True, before="field")
-            self._set_property_row_visible("checked", False)
+            self.prop_labels["field"].configure(text="Feld")
+            self.prop_labels["color"].configure(text="Textfarbe")
+        self._show_rows(element, static_cross)
 
     # ------------------------------------------------------------------
     # Musterdaten für die Vorschau
@@ -605,18 +672,19 @@ class LayoutConfigurator(tk.Toplevel):
     def _load_props(self) -> None:
         e = self.selected
         if e is None:
+            self._show_rows(None)
             return
         self._loading_props = True
         try:
             self.props["type_label"].configure(text=ELEMENT_LABELS.get(e.type, e.type))
             self.props["x"].delete(0, "end")
-            self.props["x"].insert(0, f"{e.x_mm:.1f}")
+            self.props["x"].insert(0, _num(e.x_mm))
             self.props["y"].delete(0, "end")
-            self.props["y"].insert(0, f"{e.y_mm:.1f}")
+            self.props["y"].insert(0, _num(e.y_mm))
             self.props["w"].delete(0, "end")
-            self.props["w"].insert(0, f"{e.w_mm:.1f}")
+            self.props["w"].insert(0, _num(e.w_mm))
             self.props["h"].delete(0, "end")
-            self.props["h"].insert(0, f"{e.h_mm:.1f}")
+            self.props["h"].insert(0, _num(e.h_mm))
             self.px_label.configure(
                 text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
             self.props["text"].delete(0, "end")
@@ -626,7 +694,7 @@ class LayoutConfigurator(tk.Toplevel):
             self.props["src"].insert(0, e.src)
             self.props["font_family"].set(e.font_family)
             self.props["font_size_pt"].delete(0, "end")
-            self.props["font_size_pt"].insert(0, f"{e.font_size_pt:.1f}")
+            self.props["font_size_pt"].insert(0, _num(e.font_size_pt))
             self.props["bold_var"].set(e.bold)
             self.props["italic_var"].set(e.italic)
             self.props["color_btn"].set(e.color)
@@ -634,15 +702,15 @@ class LayoutConfigurator(tk.Toplevel):
             self.props["valign"].set(e.valign)
             self.props["wrap_var"].set(e.wrap)
             self.props["line_spacing"].delete(0, "end")
-            self.props["line_spacing"].insert(0, f"{e.line_spacing:.2f}")
+            self.props["line_spacing"].insert(0, _num(e.line_spacing))
             self.props["padding_mm"].delete(0, "end")
-            self.props["padding_mm"].insert(0, f"{e.padding_mm:.1f}")
+            self.props["padding_mm"].insert(0, _num(e.padding_mm))
             self.props["fill_btn"].set(e.fill)
             self.props["border_btn"].set(e.border_color)
             self.props["border_width_mm"].delete(0, "end")
-            self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
+            self.props["border_width_mm"].insert(0, _num(e.border_width_mm))
             self.props["corner_radius_mm"].delete(0, "end")
-            self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
+            self.props["corner_radius_mm"].insert(0, _num(e.corner_radius_mm))
             self.props["marke"].set(str(e.extra.get("marke", "kreuz")))
             self.props["checked_var"].set(_ist_wahr(str(e.extra.get("checked", ""))))
             self.props["visible_var"].set(e.visible)
@@ -756,6 +824,7 @@ class LayoutConfigurator(tk.Toplevel):
             elements.remove(self.selected)
         self.selected = None
         self._refresh_element_list()
+        self._load_props()
         self._redraw()
 
     def _move_element(self, direction: int) -> None:
@@ -789,9 +858,8 @@ class LayoutConfigurator(tk.Toplevel):
         self.selected = element
         self._drag_start = (event.x, event.y)
         self._drag_pushed = False
-        if element is not None:
-            self._load_props()
-            self._refresh_element_list()
+        self._load_props()
+        self._refresh_element_list()
         self._redraw()
 
     def _on_canvas_drag(self, event) -> None:
@@ -978,6 +1046,7 @@ class LayoutConfigurator(tk.Toplevel):
         self.side = self.side_var.get()
         self.selected = None
         self._refresh_element_list()
+        self._load_props()
         self._redraw()
 
     def _new_layout(self) -> None:
