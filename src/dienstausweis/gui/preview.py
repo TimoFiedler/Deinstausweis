@@ -17,6 +17,7 @@ from PIL import Image, ImageTk
 from ..models import PersonRecord
 from ..photo import load_image, process_photo
 from ..rendering import photo_window_of, render_side
+from .windows import show_window
 
 VORSCHAU_DPI = 96
 
@@ -34,19 +35,16 @@ class PreviewDialog(tk.Toplevel):
     def __init__(self, master, record: PersonRecord, layout, settings,
                  on_saved=None, logo=None):
         super().__init__(master)
+        self.withdraw()
         self.record = record
         self.layout = layout
         self.settings = settings
         self._on_saved = on_saved
         self._logo = logo
         self.title(f"Vorschau – {record.person.display_name}")
-        from .dpi import fit_window
-
-        fit_window(self, 1000, 640)
-        self.minsize(720, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
-        self._refs: list = []   # PhotoImage-Referenzen gegen GC
+        self._refs: dict = {}   # PhotoImage je Label (gegen GC)
 
         oben = ttk.Frame(self)
         oben.pack(fill="both", expand=True, padx=10, pady=(10, 4))
@@ -98,6 +96,7 @@ class PreviewDialog(tk.Toplevel):
 
         self._load()
         self._anwenden()
+        show_window(self, master, 1000, 640, 720, 480)
 
     # ------------------------------------------------------------------
     def _load(self) -> None:
@@ -166,7 +165,7 @@ class PreviewDialog(tk.Toplevel):
 
     def _zeige(self, label: ttk.Label, img: Image.Image) -> None:
         ref = ImageTk.PhotoImage(img)
-        self._refs.append(ref)
+        self._refs[label] = ref
         label.configure(image=ref)
 
     # ------------------------------------------------------------------

@@ -68,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "matching_threshold": 0.62,      # Mindest-Score für Dateiname -> Person
     "sort_order": "name",            # name | dateiname | excel
     "window_geometry": "",           # zuletzt gewählte Fenstergröße/-position
+    "window_zoomed": False,          # Hauptfenster war maximiert
     "crop_overrides": {},            # manuelle Zuschnittkorrekturen: Dateiname -> {offset_x, offset_y, zoom}
     "column_synonyms": DEFAULT_COLUMN_SYNONYMS,
     # Zuordnungstabelle Berechtigungen: pro Berechtigung festlegen, aus

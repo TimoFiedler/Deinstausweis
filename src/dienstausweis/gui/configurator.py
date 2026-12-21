@@ -25,6 +25,7 @@ from ..rendering import _is_wahrwert as _ist_wahr
 from ..rendering import available_font_families, render_side
 from .common import ColorButton, LabeledEntry, mm_to_px_str
 from .guides import abstands_hinweise, nachbar_kanten, referenz_abstaende, schnapp_achse
+from .windows import on_mousewheel, show_window
 
 CARD_PRESETS = {
     "CR80 (85,6 x 53,98 mm)": (85.6, 53.98),
@@ -51,6 +52,8 @@ class LayoutConfigurator(tk.Toplevel):
 
     def __init__(self, master, profile, settings, on_saved=None):
         super().__init__(master)
+        self.withdraw()
+        self._syncing = False
         self.profile = profile
         self.settings = settings
         self.on_saved = on_saved
@@ -77,24 +80,14 @@ class LayoutConfigurator(tk.Toplevel):
         self.snap_var = tk.BooleanVar(master=self, value=True)
 
         self.title(f"Layout-Konfigurator – {profile.name}")
-        from .dpi import fit_window
-
-        fit_window(self, 1240, 760)   # passt auch auf 1366×768 vollständig
-        self.minsize(940, 540)
-
         self._build_ui()
         self._load_sample_photo()
         self._refresh_element_list()
         self._redraw()
         self.protocol("WM_DELETE_WINDOW", self.close)
 
-        # Farbschema der Oberfläche übernehmen
-        try:
-            from .theme import apply_theme
-
-            apply_theme(self, settings=settings)
-        except Exception:
-            pass
+        # Nicht transient, damit der Editor maximierbar bleibt.
+        show_window(self, master, 1240, 760, 900, 520, transient=False)
 
     # ------------------------------------------------------------------
     # Aufbau
@@ -251,6 +244,8 @@ class LayoutConfigurator(tk.Toplevel):
             canvas_bg = "#F3F6FB"
         self.property_canvas = tk.Canvas(
             body, background=canvas_bg, borderwidth=0, highlightthickness=0)
+        self.property_canvas.ui_key = "background"
+        self.property_canvas.is_scroll_canvas = True
         self.property_scrollbar = ttk.Scrollbar(
             body, orient="vertical", command=self.property_canvas.yview)
         self.property_canvas.configure(yscrollcommand=self.property_scrollbar.set)
@@ -342,12 +337,6 @@ class LayoutConfigurator(tk.Toplevel):
                    command=lambda: self.props["border_btn"].set("")).pack(side="left", padx=1)
         ttk.Button(frame, text="Werte übernehmen", command=self._apply_props).pack(fill="x", pady=6)
 
-        self._property_scroll_tag = f"PropertyScroll{id(self)}"
-        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.bind_class(self._property_scroll_tag, sequence, self._on_property_mousewheel)
-        self._bind_property_scroll_widgets(body)
-        self.bind("<Destroy>", self._cleanup_property_scroll_bindings, add="+")
-
         for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
                     "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
             widget = self.props[key]
@@ -360,32 +349,9 @@ class LayoutConfigurator(tk.Toplevel):
         for key in ("color_btn", "fill_btn", "border_btn"):
             self.props[key].configure(command=self._apply_props)
 
-    def _bind_property_scroll_widgets(self, widget: tk.Misc) -> None:
-        """Binde Mausradereignisse ausschließlich an den Eigenschaftenbereich."""
-        tags = widget.bindtags()
-        if self._property_scroll_tag not in tags:
-            widget.bindtags((self._property_scroll_tag, *tags))
-        for child in widget.winfo_children():
-            self._bind_property_scroll_widgets(child)
-
-    def _on_property_mousewheel(self, event) -> str:
-        delta = getattr(event, "delta", 0)
-        if delta:
-            units = -int(delta / 120) if abs(delta) >= 120 else (-1 if delta > 0 else 1)
-        elif getattr(event, "num", None) == 4:
-            units = -1
-        elif getattr(event, "num", None) == 5:
-            units = 1
-        else:
-            return "break"
-        self.property_canvas.yview_scroll(units, "units")
-        return "break"
-
-    def _cleanup_property_scroll_bindings(self, event=None) -> None:
-        if event is not None and event.widget is not self:
-            return
-        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.unbind_class(self._property_scroll_tag, sequence)
+    def _on_property_mousewheel(self, event) -> None:
+        event.widget = self.property_canvas
+        on_mousewheel(event)
 
     def _field_values(self) -> tuple:
         values = list(DYNAMIC_FIELDS)
@@ -778,6 +744,7 @@ class LayoutConfigurator(tk.Toplevel):
         self._elements().append(copy)
         self.selected = copy
         self._refresh_element_list()
+        self._load_props()
         self._redraw()
 
     def _del_element(self) -> None:
@@ -926,6 +893,8 @@ class LayoutConfigurator(tk.Toplevel):
     # Layout-Aktionen
     # ------------------------------------------------------------------
     def _apply_card_size(self) -> None:
+        if self._syncing:
+            return
         self._push_undo(coalesce=True)
         self.layout.card["width_mm"] = self.card_w.get_float(85.6)
         self.layout.card["height_mm"] = self.card_h.get_float(53.98)
@@ -933,6 +902,8 @@ class LayoutConfigurator(tk.Toplevel):
 
     def _apply_card_look(self) -> None:
         """Kartenfarbe und Eck-Rundung übernehmen."""
+        if self._syncing:
+            return
         self._push_undo(coalesce=True)
         self.layout.card["background"] = self.card_bg_btn.get() or "#ffffff"
         try:
@@ -944,16 +915,34 @@ class LayoutConfigurator(tk.Toplevel):
 
     def _sync_card_widgets(self) -> None:
         """Bedienelemente an das aktuelle Layout angleichen (z. B. Layout-Wechsel)."""
-        self.name_var.set(self.layout.name)
-        self.card_w.set(self.layout.card.get("width_mm", 85.6))
-        self.card_h.set(self.layout.card.get("height_mm", 53.98))
-        self.card_bg_btn.set(self.layout.card.get("background", "#ffffff"))
-        self.card_radius_var.set(f"{float(self.layout.card.get('corner_radius_mm', 0.0)):.1f}")
-        pw = self.layout.photo_window or {}
-        self.eye_var.set(f"{float(pw.get('eye_height_ratio', 0.42)) * 100:.0f}")
-        self.head_var.set(f"{float(pw.get('head_margin_mm', 3.0)):.1f}")
-        self.fill_var.set(f"{float(pw.get('face_fill_ratio', 0.7)) * 100:.0f}")
-        self.back_format_var.set(self.layout.back_format)
+        # Ohne Sperre schreiben die Eingabe-Callbacks halb aktualisierte
+        # Felder ins neue Layout zurück.
+        self._syncing = True
+        try:
+            self.name_var.set(self.layout.name)
+            self.card_w.set(self.layout.card.get("width_mm", 85.6))
+            self.card_h.set(self.layout.card.get("height_mm", 53.98))
+            self.card_bg_btn.set(self.layout.card.get("background", "#ffffff"))
+            self.card_radius_var.set(f"{float(self.layout.card.get('corner_radius_mm', 0.0)):.1f}")
+            pw = dict(self.layout.photo_window or {})
+            self.eye_var.set(f"{float(pw.get('eye_height_ratio', 0.42)) * 100:.0f}")
+            self.head_var.set(f"{float(pw.get('head_margin_mm', 3.0)):.1f}")
+            self.fill_var.set(f"{float(pw.get('face_fill_ratio', 0.7)) * 100:.0f}")
+            self.back_format_var.set(self.layout.back_format)
+        finally:
+            self._syncing = False
+
+    def _switch_layout(self, layout: CardLayout) -> None:
+        """Wechselt das bearbeitete Layout und verwirft den Zustand des alten."""
+        self.layout = layout
+        self.profile.active_layout_id = layout.id
+        self.selected = None
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self._update_undo_buttons()
+        self._sync_card_widgets()
+        self._refresh_element_list()
+        self._redraw()
 
     def _apply_preset(self) -> None:
         size = CARD_PRESETS.get(self.preset_var.get())
@@ -963,6 +952,8 @@ class LayoutConfigurator(tk.Toplevel):
             self._apply_card_size()
 
     def _apply_photo_window(self) -> None:
+        if self._syncing:
+            return
         self._push_undo(coalesce=True)
         try:
             self.layout.photo_window["eye_height_ratio"] = float(self.eye_var.get().replace(",", ".")) / 100.0
@@ -978,6 +969,8 @@ class LayoutConfigurator(tk.Toplevel):
             pass
 
     def _apply_back_format(self) -> None:
+        if self._syncing:
+            return
         self._push_undo(coalesce=True)
         self.layout.back_format = self.back_format_var.get()
 
@@ -993,36 +986,25 @@ class LayoutConfigurator(tk.Toplevel):
         layout = create_default_layout()
         layout.name = f"Layout {len(self.profile.layouts) + 1}"
         self.profile.layouts.append(layout)
-        self.profile.active_layout_id = layout.id
-        self.layout = layout
-        self._sync_card_widgets()
-        self.selected = None
-        self._refresh_element_list()
-        self._redraw()
+        self._switch_layout(layout)
 
     def _dup_layout(self) -> None:
         data = self.layout.to_dict()
+        data.pop("id", None)   # from_dict vergibt dann eine neue ID
         copy = CardLayout.from_dict(data)
-        copy.id = ""
         copy.name = f"{self.layout.name} (Kopie)"
         self.profile.layouts.append(copy)
-        self.profile.active_layout_id = copy.id
-        self.layout = copy
-        self._sync_card_widgets()
-        self._redraw()
+        self._switch_layout(copy)
 
     def _del_layout(self) -> None:
         if len(self.profile.layouts) <= 1:
             messagebox.showinfo("Layout-Konfigurator",
-                                "Das letzte Layout kann nicht gelöscht werden.")
+                                "Das letzte Layout kann nicht gelöscht werden.", parent=self)
             return
         if messagebox.askyesno("Layout-Konfigurator",
-                               f"Layout '{self.layout.name}' löschen?"):
+                               f"Layout '{self.layout.name}' löschen?", parent=self):
             self.profile.layouts.remove(self.layout)
-            self.layout = self.profile.active_layout()
-            self.profile.active_layout_id = self.layout.id
-            self._sync_card_widgets()
-            self._redraw()
+            self._switch_layout(self.profile.layouts[0])
 
     def _import_layout(self) -> None:
         path = filedialog.askopenfilename(
@@ -1031,16 +1013,16 @@ class LayoutConfigurator(tk.Toplevel):
         if not path:
             return
         try:
-            layout = import_layout(Path(path))
+            data = import_layout(Path(path)).to_dict()
+            data.pop("id", None)   # keine doppelte ID im Profil
+            layout = CardLayout.from_dict(data)
         except Exception as exc:
-            messagebox.showerror("Layout-Konfigurator", f"Import fehlgeschlagen:\n{exc}")
+            messagebox.showerror("Layout-Konfigurator", f"Import fehlgeschlagen:\n{exc}",
+                                 parent=self)
             return
         layout.name = f"{layout.name} (importiert)"
         self.profile.layouts.append(layout)
-        self.profile.active_layout_id = layout.id
-        self.layout = layout
-        self._sync_card_widgets()
-        self._redraw()
+        self._switch_layout(layout)
 
     def _export_layout(self) -> None:
         path = filedialog.asksaveasfilename(
@@ -1068,5 +1050,12 @@ class LayoutConfigurator(tk.Toplevel):
             self.on_saved()
 
     def close(self) -> None:
-        self.save()
+        try:
+            self.save()
+        except Exception as exc:
+            if not messagebox.askyesno(
+                    "Layout-Konfigurator",
+                    f"Speichern nicht möglich:\n{exc}\n\nOhne Speichern schließen?",
+                    parent=self):
+                return
         self.destroy()

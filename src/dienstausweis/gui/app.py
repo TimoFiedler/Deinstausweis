@@ -33,7 +33,16 @@ from ..profiles_io import (
 from ..settings import AppSettings
 from ..status import CSV_HEADER, build_status_rows, export_csv
 from .common import Card, StatusPill, Tooltip, enable_dnd
+from .dpi import (
+    centered_position,
+    clamp_to_screen,
+    format_geometry,
+    parse_geometry,
+    position_visible,
+    scaled,
+)
 from .theme import apply_theme, resolve_ui
+from .windows import close_all, install_mousewheel, open_once, show_window
 
 APP_TITLE = "Dienstausweis-Generator"
 
@@ -63,17 +72,10 @@ class MainWindow:
         self._progress_queue: queue.Queue[tuple] = queue.Queue()
 
         root.title(f"{APP_TITLE} {__version__}")
-        from .dpi import apply_scaling, format_geometry, parse_geometry, scaled
+        from .dpi import apply_scaling
 
         self.scale = apply_scaling(root)   # Tk-Skalierung an Bildschirm-DPI
-        gespeichert = parse_geometry(self.settings.get("window_geometry", ""))
-        if gespeichert is not None:
-            root.geometry(format_geometry(*gespeichert))
-        else:
-            from .dpi import fit_window
-
-            fit_window(root, scaled(1020, self.scale), scaled(900, self.scale))
-        root.minsize(scaled(900, self.scale), scaled(620, self.scale))
+        self._restore_geometry()
 
         self._build_ui()
         self._restore_paths()
@@ -87,8 +89,43 @@ class MainWindow:
         root.bind("<Return>", self._on_enter)
         root.bind("<Escape>", self._on_escape)
 
+        install_mousewheel(root)
+        root.bind("<FocusIn>", self._raise_modal, add="+")
+
         add_gui_handler(QueueLogHandler(self._msg_queue))
         self.logger.info("Oberfläche gestartet.")
+
+    # --- Fenster --------------------------------------------------------
+    def _restore_geometry(self) -> None:
+        """Gespeicherte Größe/Position nur übernehmen, wenn sie erreichbar ist."""
+        root = self.root
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = clamp_to_screen(sw, sh, scaled(1020, self.scale), scaled(860, self.scale))
+        root.minsize(min(scaled(760, self.scale), w), min(scaled(540, self.scale), h))
+        saved = parse_geometry(self.settings.get("window_geometry", ""))
+        if saved and position_visible(saved[2], saved[3], saved[0], root):
+            root.geometry(format_geometry(*saved))
+        else:
+            root.geometry(format_geometry(w, h, *centered_position(None, w, h, sw, sh)))
+        if self.settings.get("window_zoomed"):
+            try:
+                root.state("zoomed")   # Windows; andere Systeme kennen das nicht
+            except tk.TclError:
+                pass
+
+    def _raise_modal(self, _event=None) -> None:
+        """Wird das Hauptfenster aktiviert, kommt der offene Dialog nach vorn."""
+        try:
+            grab = self.root.grab_current()
+        except (KeyError, tk.TclError):
+            return
+        if grab is not None and grab.winfo_toplevel() is not self.root:
+            grab.winfo_toplevel().lift()
+
+    def _sync_from_settings(self) -> None:
+        """Nach den Einstellungen: dort gewählte Pfade und Farben übernehmen."""
+        self.excel_var.set(self.settings.get("last_excel_path", ""))
+        self._refresh_theme()
 
     # ------------------------------------------------------------------
     # Aufbau (nur Gestaltung – Logik siehe Methoden unten)
@@ -161,6 +198,7 @@ class MainWindow:
         self._main_canvas = tk.Canvas(outer, highlightthickness=0,
                                       bg=ui["background"])
         self._main_canvas.ui_key = "background"
+        self._main_canvas.is_scroll_canvas = True
         self._main_scroll = ttk.Scrollbar(outer, orient="vertical",
                                           command=self._main_canvas.yview)
         self._main_canvas.configure(yscrollcommand=self._main_scroll.set)
@@ -172,7 +210,6 @@ class MainWindow:
             (0, 0), window=self._main, anchor="nw")
         self._main.bind("<Configure>", self._on_main_configure, add=True)
         self._main_canvas.bind("<Configure>", self._on_canvas_resize, add=True)
-        self._main_canvas.bind_all("<MouseWheel>", self._on_mousewheel, add=True)
 
         # --- 01 · Profil & Layout ---------------------------------------
         card1 = Card(self._main)
@@ -423,12 +460,6 @@ class MainWindow:
     def _on_canvas_resize(self, event) -> None:
         self._main_canvas.itemconfigure(self._main_window, width=event.width)
 
-    def _on_mousewheel(self, event) -> None:
-        try:
-            self._main_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-        except Exception:
-            pass
-
     # ------------------------------------------------------------------
     # Profile / Layouts
     # ------------------------------------------------------------------
@@ -478,22 +509,28 @@ class MainWindow:
 
     def _ask_name(self, title: str, initial: str = "") -> str | None:
         dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
         dialog.title(title)
-        dialog.transient(self.root)
-        dialog.geometry("340x130")
-        ttk.Label(dialog, text="Name:").pack(padx=12, pady=(14, 2), anchor="w")
+        ttk.Label(dialog, text="Name:").pack(padx=12, pady=(12, 2), anchor="w")
         var = tk.StringVar(value=initial)
         entry = ttk.Entry(dialog, textvariable=var, width=32)
-        entry.pack(padx=12, pady=2, fill="x")
+        entry.pack(padx=12, fill="x")
         result: dict = {"value": None}
 
-        def ok():
+        def ok(_event=None):
             value = var.get().strip()
             if value:
                 result["value"] = value
                 dialog.destroy()
 
-        ttk.Button(dialog, text="OK", command=ok).pack(pady=10)
+        buttons = ttk.Frame(dialog)
+        buttons.pack(fill="x", padx=12, pady=10)
+        ttk.Button(buttons, text="OK", style="Accent.TButton", command=ok).pack(side="right")
+        ttk.Button(buttons, text="Abbrechen", command=dialog.destroy).pack(side="right", padx=6)
+        dialog.bind("<Return>", ok)
+        dialog.bind("<Escape>", lambda _e: dialog.destroy())
+        show_window(dialog, self.root, 340, 130, 300, 120)
+        entry.focus_set()
         dialog.wait_window()
         return result["value"]
 
@@ -528,7 +565,8 @@ class MainWindow:
         if not profile:
             return
         if len(self.profiles) <= 1:
-            messagebox.showinfo(APP_TITLE, "Das letzte Profil kann nicht gelöscht werden.")
+            messagebox.showinfo(APP_TITLE, "Das letzte Profil kann nicht gelöscht werden.",
+                                parent=self.root)
             return
         if messagebox.askyesno(APP_TITLE, f"Profil '{profile.name}' wirklich löschen?"):
             delete_profile(profile)
@@ -779,8 +817,12 @@ class MainWindow:
         profile = self._current_profile()
         if not profile:
             return
-        PreviewDialog(self.root, record, profile.active_layout(), self.settings,
-                      logo=load_profile_logo(profile))
+        alt = self.root.__dict__.get("_open_windows", {}).get("preview")
+        if alt is not None and alt.winfo_exists():
+            alt.close()   # immer die zuletzt angeklickte Person zeigen
+        open_once(self.root, "preview", lambda: PreviewDialog(
+            self.root, record, profile.active_layout(), self.settings,
+            logo=load_profile_logo(profile)))
 
     def _open_output_dir(self) -> None:
         """Öffnet den Ausgabe-Ordner im Explorer."""
@@ -822,17 +864,22 @@ class MainWindow:
     def _open_settings(self) -> None:
         from .dialogs import SettingsDialog
 
-        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme,
-                       profiles=self.profiles)
+        self._save_paths()   # getippte Pfade gelten auch für die Vorschau
+        open_once(self.root, "settings", lambda: SettingsDialog(
+            self.root, self.settings, on_theme_change=self._sync_from_settings,
+            profiles=self.profiles))
 
     def _open_configurator(self) -> None:
         from .configurator import LayoutConfigurator
 
         profile = self._current_profile()
         if not profile:
-            messagebox.showwarning(APP_TITLE, "Bitte zuerst ein Profil auswählen.")
+            messagebox.showwarning(APP_TITLE, "Bitte zuerst ein Profil auswählen.",
+                                   parent=self.root)
             return
-        LayoutConfigurator(self.root, profile, self.settings)
+        self._save_paths()
+        open_once(self.root, "configurator", lambda: LayoutConfigurator(
+            self.root, profile, self.settings, on_saved=self._on_profile_selected))
 
     def _configure_status_tags(self) -> None:
         """Zebrastreifen der Status-Tabelle themegerecht färben.
@@ -869,7 +916,7 @@ class MainWindow:
     def _open_selftest(self) -> None:
         from .dialogs import SelfTestDialog
 
-        SelfTestDialog(self.root)
+        open_once(self.root, "selftest", lambda: SelfTestDialog(self.root))
 
     def _refresh_theme(self) -> None:
         """Wendet das konfigurierte Farbschema auf alle Fenster an."""
@@ -904,15 +951,17 @@ class MainWindow:
 
     def _on_close(self) -> None:
         try:
-            from .dpi import format_geometry
-
+            close_all(self.root)   # offene Dialoge speichern zuerst
             root = self.root
-            self.settings.data["window_geometry"] = format_geometry(
-                root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y())
+            state = root.state()
+            self.settings.data["window_zoomed"] = state == "zoomed"
+            # Minimiert/maximiert keine Maße speichern (Windows meldet -32000).
+            if state == "normal":
+                self.settings.data["window_geometry"] = format_geometry(
+                    root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y())
             self._save_paths()
-            self.settings.save()
-        except Exception:
-            pass
+        except Exception as exc:
+            self.logger.error("Zustand beim Beenden nicht gespeichert: %s", exc)
         self.root.destroy()
 
     # ------------------------------------------------------------------

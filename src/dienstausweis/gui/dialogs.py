@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from ..logging_setup import get_logger
 from .common import ColorButton, run_in_background
 from .theme import PRESETS, resolve_ui, system_high_contrast_ui
+from .windows import show_window
 
 # Einträge des Seitenmenüs in den Einstellungen (Reihenfolge = Anzeige).
 SETTINGS_TABS = ("Allgemein", "Logo", "Spaltenzuordnung", "Berechtigungen",
@@ -29,16 +30,13 @@ class SettingsDialog(tk.Toplevel):
 
     def __init__(self, master, settings, on_theme_change=None, profiles=None):
         super().__init__(master)
+        self.withdraw()
         self.settings = settings
         self._theme_cb = on_theme_change
         self._profiles = list(profiles or [])
         self._logo_ref = None
         self._logo_cb = None
         self.title("Einstellungen")
-        from .dpi import fit_window
-
-        fit_window(self, 880, 640)
-        self.minsize(720, 500)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         # Seitenmenü links, Inhaltsbereich rechts
@@ -75,6 +73,7 @@ class SettingsDialog(tk.Toplevel):
         self._hinweis_label.pack(side="left", padx=12)
         ttk.Button(buttons, text="Schließen", command=self.close).pack(side="right")
         self._zeige_seite(SETTINGS_TABS[0])
+        show_window(self, master, 880, 640, 640, 420)
         self._menu_farben()
 
     # --- Seitenmenü -----------------------------------------------------
@@ -347,7 +346,7 @@ class SettingsDialog(tk.Toplevel):
         prof = self._logo_profile()
         if prof is None:
             messagebox.showinfo("Einstellungen",
-                                "Bitte zuerst ein Profil in der Liste auswählen.")
+                                "Bitte zuerst ein Profil in der Liste auswählen.", parent=self)
             return
         pfad = filedialog.askopenfilename(
             parent=self, title="Logo wählen",
@@ -362,7 +361,7 @@ class SettingsDialog(tk.Toplevel):
             messagebox.showerror(
                 "Einstellungen",
                 f"Das Logo konnte nicht übernommen werden:\n{exc}\n\n"
-                "Bitte eine gültige Bilddatei auswählen.")
+                "Bitte eine gültige Bilddatei auswählen.", parent=self)
             return
         self._logo_liste_fuellen()
 
@@ -953,11 +952,8 @@ class SelfTestDialog(tk.Toplevel):
 
     def __init__(self, master, autorun: bool = True):
         super().__init__(master)
+        self.withdraw()
         self.title("Self-Test")
-        from .dpi import fit_window
-
-        fit_window(self, 720, 520)
-        self.minsize(560, 360)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         bar = ttk.Frame(self)
@@ -976,6 +972,7 @@ class SelfTestDialog(tk.Toplevel):
         scroll.pack(side="right", fill="y", pady=(0, 8))
 
         self._report_text = ""
+        show_window(self, master, 720, 520, 520, 320)
         if autorun:
             self.run()
 

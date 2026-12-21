@@ -369,6 +369,12 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
         pass
 
 
+def paint_window(win) -> None:
+    """Färbt ein neu geöffnetes Fenster passend zum aktiven Farbschema."""
+    win.configure(bg=CURRENT_UI["background"])
+    _apply_raw_widgets(win, CURRENT_UI)
+
+
 def _apply_raw_widgets(widget, ui: dict) -> None:
     """Färbt klassische tk-Widgets (Text, Listbox, Canvas, Label, Frame …) ein.
 
