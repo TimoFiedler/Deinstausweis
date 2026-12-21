@@ -79,11 +79,14 @@ class TestProfile:
 class TestPerson:
     def test_field_value(self):
         p = Person(nachname="Müller", vorname="Anna", zugehoerigkeit="Bereich",
-                   personalnummer="P1", flex_items=["A", "B"], kuerzel=["KF"])
+                   personalnummer="P1", flex_items=["A", "B"], kuerzel=["KF"],
+                   berechtigungen={"Presse": True, "Notdienst": False})
         assert p.display_name == "Müller Anna"
         assert p.field_value("name") == "Müller Anna"
         assert p.field_value("flex_items") == "A\nB"
         assert p.field_value("kuerzel") == "KF"
+        assert p.field_value("berechtigungen.Presse") == "1"
+        assert p.field_value("berechtigungen.notdienst") == "0"
         assert p.field_value("unbekannt") == ""
 
 

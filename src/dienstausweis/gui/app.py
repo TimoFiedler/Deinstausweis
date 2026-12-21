@@ -32,8 +32,17 @@ from ..profiles_io import (
 )
 from ..settings import AppSettings
 from ..status import CSV_HEADER, build_status_rows, export_csv
-from .common import Card, StatusPill, Tooltip, enable_dnd
-from .theme import apply_theme, resolve_ui
+from .common import Card, ScrollFrame, StatusPill, Tooltip, enable_dnd
+from .dpi import (
+    centered_position,
+    clamp_to_screen,
+    format_geometry,
+    parse_geometry,
+    position_visible,
+    scaled,
+)
+from .theme import SPACE, apply_theme, resolve_ui
+from .windows import close_all, install_mousewheel, open_once, show_window
 
 APP_TITLE = "Dienstausweis-Generator"
 
@@ -63,17 +72,10 @@ class MainWindow:
         self._progress_queue: queue.Queue[tuple] = queue.Queue()
 
         root.title(f"{APP_TITLE} {__version__}")
-        from .dpi import apply_scaling, format_geometry, parse_geometry, scaled
+        from .dpi import apply_scaling
 
         self.scale = apply_scaling(root)   # Tk-Skalierung an Bildschirm-DPI
-        gespeichert = parse_geometry(self.settings.get("window_geometry", ""))
-        if gespeichert is not None:
-            root.geometry(format_geometry(*gespeichert))
-        else:
-            from .dpi import fit_window
-
-            fit_window(root, scaled(1020, self.scale), scaled(900, self.scale))
-        root.minsize(scaled(900, self.scale), scaled(620, self.scale))
+        self._restore_geometry()
 
         self._build_ui()
         self._restore_paths()
@@ -87,8 +89,43 @@ class MainWindow:
         root.bind("<Return>", self._on_enter)
         root.bind("<Escape>", self._on_escape)
 
+        install_mousewheel(root)
+        root.bind("<FocusIn>", self._raise_modal, add="+")
+
         add_gui_handler(QueueLogHandler(self._msg_queue))
         self.logger.info("Oberfläche gestartet.")
+
+    # --- Fenster --------------------------------------------------------
+    def _restore_geometry(self) -> None:
+        """Gespeicherte Größe/Position nur übernehmen, wenn sie erreichbar ist."""
+        root = self.root
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = clamp_to_screen(sw, sh, scaled(1020, self.scale), scaled(860, self.scale))
+        root.minsize(min(scaled(760, self.scale), w), min(scaled(540, self.scale), h))
+        saved = parse_geometry(self.settings.get("window_geometry", ""))
+        if saved and position_visible(saved[2], saved[3], saved[0], root):
+            root.geometry(format_geometry(*saved))
+        else:
+            root.geometry(format_geometry(w, h, *centered_position(None, w, h, sw, sh)))
+        if self.settings.get("window_zoomed"):
+            try:
+                root.state("zoomed")   # Windows; andere Systeme kennen das nicht
+            except tk.TclError:
+                pass
+
+    def _raise_modal(self, _event=None) -> None:
+        """Wird das Hauptfenster aktiviert, kommt der offene Dialog nach vorn."""
+        try:
+            grab = self.root.grab_current()
+        except (KeyError, tk.TclError):
+            return
+        if grab is not None and grab.winfo_toplevel() is not self.root:
+            grab.winfo_toplevel().lift()
+
+    def _sync_from_settings(self) -> None:
+        """Nach den Einstellungen: dort gewählte Pfade und Farben übernehmen."""
+        self.excel_var.set(self.settings.get("last_excel_path", ""))
+        self._refresh_theme()
 
     # ------------------------------------------------------------------
     # Aufbau (nur Gestaltung – Logik siehe Methoden unten)
@@ -125,97 +162,74 @@ class MainWindow:
         menubar.add_cascade(label="Hilfe", menu=m_hilfe)
         self.root.config(menu=menubar)
         family = ui.get("font_family", "Segoe UI")
-        card_pack = {"fill": "x", "padx": 22, "pady": 8}
+        gap, side = SPACE["s"], SPACE["l"]
 
-        # --- Kopfbereich -------------------------------------------------
-        header = tk.Frame(self.root, bg=ui["surface"], highlightthickness=0)
-        header.ui_key = "surface"
+        def frame(parent, key: str) -> tk.Frame:
+            widget = tk.Frame(parent, bg=ui[key])
+            widget.ui_key = key
+            return widget
+
+        def label(parent, text: str, key: str, fg: str, size: int = 0, bold: bool = False):
+            font = (family, ui.get("font_size", 10) + size) + (("bold",) if bold else ())
+            widget = tk.Label(parent, text=text, font=font, bg=ui[key], fg=ui.get(fg, ui["text"]),
+                              anchor="w")
+            widget.ui_key, widget.ui_fg = key, fg
+            return widget
+
+        # --- Kopfzeile: Titel, Status, Werkzeuge -------------------------
+        header = frame(self.root, "surface")
         header.pack(fill="x")
-        head_inner = tk.Frame(header, bg=ui["surface"])
-        head_inner.ui_key = "surface"
-        head_inner.pack(fill="x", padx=22, pady=(16, 14))
+        label(header, APP_TITLE, "surface", "title", 4, True).pack(side="left", padx=side,
+                                                                  pady=SPACE["m"])
+        settings_btn = ttk.Button(header, text="Einstellungen", command=self._open_settings)
+        settings_btn.pack(side="right", padx=(gap, side))
+        selftest_btn = ttk.Button(header, text="Self-Test", command=self._open_selftest)
+        selftest_btn.pack(side="right", padx=gap)
+        Tooltip(settings_btn, "Pfade, Farben, Spalten, Berechtigungen, Ausgabe, Log.")
+        Tooltip(selftest_btn, "Prüft die gesamte Kette mit Testdaten.")
+        self.status_pill = StatusPill(header, state="bereit", bg_key="surface")
+        self.status_pill.pack(side="right", padx=side)
 
-        titles = tk.Frame(head_inner, bg=ui["surface"])
-        titles.ui_key = "surface"
-        titles.pack(side="left")
-        t1 = tk.Label(titles, text="DIENSTAUSWEIS",
-                      font=(family, 20, "bold"))
-        t1.ui_key, t1.ui_fg = "surface", "title"
-        t1.pack(anchor="w")
-        t2 = tk.Label(titles, text="Ausweis-Generator", font=(family, 12, "bold"))
-        t2.ui_key, t2.ui_fg = "surface", "title"
-        t2.pack(anchor="w")
-        t3 = tk.Label(titles,
-                      text="Fotos und Mitarbeiterdaten in druckfertige Ausweise verwandeln.",
-                      font=(family, 10))
-        t3.ui_key, t3.ui_fg = "surface", "muted"
-        t3.pack(anchor="w", pady=(4, 0))
+        self._scroll = ScrollFrame(self.root)
+        self._scroll.pack(fill="both", expand=True)
+        main = self._scroll.inner
 
-        self.status_pill = StatusPill(head_inner, state="bereit", bg_key="surface")
-        self.status_pill.pack(side="right", pady=4)
-
-        # scrollbarer Hauptbereich (Karten, Panel, Ergebnisse)
-        outer = tk.Frame(self.root, bg=ui["background"])
-        outer.ui_key = "background"
-        outer.pack(fill="both", expand=True)
-        self._main_canvas = tk.Canvas(outer, highlightthickness=0,
-                                      bg=ui["background"])
-        self._main_canvas.ui_key = "background"
-        self._main_scroll = ttk.Scrollbar(outer, orient="vertical",
-                                          command=self._main_canvas.yview)
-        self._main_canvas.configure(yscrollcommand=self._main_scroll.set)
-        self._main_canvas.pack(side="left", fill="both", expand=True)
-        self._main_scroll.pack(side="right", fill="y")
-        self._main = tk.Frame(self._main_canvas, bg=ui["background"])
-        self._main.ui_key = "background"
-        self._main_window = self._main_canvas.create_window(
-            (0, 0), window=self._main, anchor="nw")
-        self._main.bind("<Configure>", self._on_main_configure, add=True)
-        self._main_canvas.bind("<Configure>", self._on_canvas_resize, add=True)
-        self._main_canvas.bind_all("<MouseWheel>", self._on_mousewheel, add=True)
-
-        # --- 01 · Profil & Layout ---------------------------------------
-        card1 = Card(self._main)
-        card1.pack(**card_pack)
-        self._card_title(card1.body, "01 · Profil & Layout")
-
-        selectors = tk.Frame(card1.body, bg=ui["surface"])
-        selectors.ui_key = "surface"
-        selectors.pack(fill="x", pady=(4, 2))
-        for i in range(3):
-            selectors.columnconfigure(i, weight=1, uniform="sel")
-
+        # --- Profil & Layout ---------------------------------------------
+        card1 = Card(main)
+        card1.pack(fill="x", padx=side, pady=(SPACE["m"], gap))
+        self._card_title(card1.body, "Profil und Layout")
+        selectors = frame(card1.body, "surface")
+        selectors.pack(fill="x", pady=(gap, 0))
+        selectors.columnconfigure(0, weight=3)
+        selectors.columnconfigure(1, weight=3)
         self.profile_combo = self._labeled_combo(
-            selectors, "Profil", 0,
-            lambda e: self._on_profile_selected())
+            selectors, "Profil", 0, lambda e: self._on_profile_selected())
         self.layout_combo = self._labeled_combo(
-            selectors, "Layout", 1,
-            lambda e: self._on_layout_selected())
+            selectors, "Layout", 1, lambda e: self._on_layout_selected())
         self.back_format_combo = self._labeled_combo(
-            selectors, "Rückseite", 2,
-            lambda e: self._on_back_format())
+            selectors, "Rückseite", 2, lambda e: self._on_back_format())
         self.back_format_combo.configure(values=list(BACK_FORMAT_LABELS.values()))
 
-        manage = tk.Frame(card1.body, bg=ui["surface"])
-        manage.ui_key = "surface"
-        manage.pack(fill="x", pady=(8, 2))
-        for label, cmd in (
-            ("Neu", self._new_profile),
-            ("Duplizieren", self._duplicate_profile),
-            ("Löschen", self._delete_profile),
-            ("Importieren", self._import_profile),
-            ("Exportieren", self._export_profile),
-        ):
-            ttk.Button(manage, text=label, command=cmd).pack(side="left", padx=(0, 6))
-        ttk.Button(manage, text="Layout konfigurieren ↗", style="Accent.TButton",
-                   command=self._open_configurator).pack(side="right")
-        Tooltip(manage.winfo_children()[-1], "Öffnet den Layout-Konfigurator mit Live-Vorschau.")
+        manage = ttk.Menubutton(selectors, text="Profil verwalten")
+        menu = tk.Menu(manage, tearoff=0)
+        for text, cmd in (("Neu …", self._new_profile), ("Duplizieren", self._duplicate_profile),
+                          ("Importieren …", self._import_profile),
+                          ("Exportieren …", self._export_profile), (None, None),
+                          ("Löschen …", self._delete_profile)):
+            if text is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=text, command=cmd)
+        manage["menu"] = menu
+        manage.grid(row=1, column=3, padx=(0, gap))
+        edit_btn = ttk.Button(selectors, text="Layout bearbeiten", command=self._open_configurator)
+        edit_btn.grid(row=1, column=4)
+        Tooltip(edit_btn, "Öffnet den Layout-Konfigurator mit Live-Vorschau.")
 
-        # --- 02 · Dateien & Speicherort ---------------------------------
-        card2 = Card(self._main)
-        card2.pack(**card_pack)
-        self._card_title(card2.body, "02 · Dateien & Speicherort")
-
+        # --- Dateien -----------------------------------------------------
+        card2 = Card(main)
+        card2.pack(fill="x", padx=side, pady=gap)
+        self._card_title(card2.body, "Dateien")
         self.input_entry = self._path_row(
             card2.body, "Foto-Ordner", self._browse_input,
             lambda p: self._set_path(self.input_var, p))
@@ -226,149 +240,77 @@ class MainWindow:
             card2.body, "Ausgabe-Ordner", self._browse_output,
             lambda p: self._set_path(self.out_var, p))
 
-        # --- 03 · Ausweise generieren (Navy-Panel) ----------------------
-        navy = tk.Frame(self._main, bg=ui["primary"], highlightthickness=0)
-        navy.ui_key = "primary"
-        navy.pack(fill="x", padx=22, pady=(12, 4))
-        navy_inner = tk.Frame(navy, bg=ui["primary"])
-        navy_inner.ui_key = "primary"
-        navy_inner.pack(fill="x", padx=24, pady=(18, 2))
-
-        nleft = tk.Frame(navy_inner, bg=ui["primary"])
-        nleft.ui_key = "primary"
-        nleft.pack(side="left", fill="x", expand=True)
-        n1 = tk.Label(nleft, text="03 · AUSGABE ERSTELLEN",
-                      font=(family, 12, "bold"))
-        n1.ui_key, n1.ui_fg = "primary", "on_primary"
-        n1.pack(anchor="w")
-        n2 = tk.Label(nleft, text="Bereit für den nächsten Ausweis-Export?",
-                      font=(family, 10))
-        n2.ui_key, n2.ui_fg = "primary", "on_primary"
-        n2.pack(anchor="w", pady=(4, 0))
-
-        self.generate_btn = ttk.Button(navy_inner, text="Ausweise generieren →",
+        # --- Generieren ---------------------------------------------------
+        action = frame(main, "primary")
+        action.pack(fill="x", padx=side, pady=gap)
+        action.columnconfigure(0, weight=1)
+        self.progress_label = label(action, PHASE_READY, "primary", "on_primary")
+        self.progress_label.grid(row=0, column=0, sticky="ew", padx=side, pady=(SPACE["m"], gap))
+        self.progress = ttk.Progressbar(action, mode="determinate")
+        self.progress.grid(row=1, column=0, sticky="ew", padx=side, pady=(0, SPACE["m"]))
+        self.cancel_btn = ttk.Button(action, text="Abbrechen", state="disabled",
+                                     command=self._cancel_generation)
+        self.cancel_btn.grid(row=0, column=1, rowspan=2, padx=(0, gap))
+        self.cancel_btn.grid_remove()   # nur während eines Laufs sichtbar
+        self.generate_btn = ttk.Button(action, text="Ausweise generieren",
                                        style="CTA.TButton", command=self._generate)
-        self.generate_btn.pack(side="right", padx=(24, 0))
+        self.generate_btn.grid(row=0, column=2, rowspan=2, padx=(0, side))
+        Tooltip(self.cancel_btn, "Bricht den laufenden Durchlauf sauber ab (Taste Esc).")
         Tooltip(self.generate_btn, "Erzeugt Front.pdf und Back.pdf (Taste F5).")
 
-        prog_row = tk.Frame(navy, bg=ui["primary"])
-        prog_row.ui_key = "primary"
-        prog_row.pack(fill="x", padx=24, pady=(0, 18))
-        # Hinweis: Stil 'Navy.TProgressbar' erst nach apply_theme verfügbar
-        # (in _refresh_theme zugewiesen)
-        self.progress = ttk.Progressbar(prog_row, mode="determinate")
-        self.progress.pack(fill="x", pady=(10, 6))
-        phase_row = tk.Frame(prog_row, bg=ui["primary"])
-        phase_row.ui_key = "primary"
-        phase_row.pack(fill="x")
-        self.progress_label = tk.Label(phase_row, text=PHASE_READY,
-                                       font=(family, 9), anchor="w")
-        self.progress_label.ui_key, self.progress_label.ui_fg = "primary", "on_primary"
-        self.progress_label.pack(side="left", fill="x", expand=True)
-        self.cancel_btn = ttk.Button(phase_row, text="Abbrechen", state="disabled",
-                                     command=self._cancel_generation)
-        self.cancel_btn.pack(side="right", padx=(12, 0))
-        Tooltip(self.cancel_btn, "Bricht den laufenden Durchlauf sauber ab (Taste Esc).")
-
-        # --- Weitere Werkzeuge ------------------------------------------
-        tools = tk.Frame(self._main, bg=ui["background"])
-        tools.ui_key = "background"
-        tools.pack(fill="x", padx=24, pady=(4, 2))
-        tw = tk.Label(tools, text="WEITERE WERKZEUGE",
-                      font=(family, 8, "bold"))
-        tw.ui_key, tw.ui_fg = "background", "muted"
-        tw.pack(side="left")
-        ttk.Button(tools, text="Self-Test", style="Ghost.TButton",
-                   command=self._open_selftest).pack(side="right", padx=(6, 0))
-        ttk.Button(tools, text="Einstellungen", style="Ghost.TButton",
-                   command=self._open_settings).pack(side="right")
-        Tooltip(tools.winfo_children()[-1],
-                "Alle Einstellungen: Pfade, Farben, Spalten, Ausgabe, Log.")
-        Tooltip(tools.winfo_children()[-2], "Prüft die gesamte Kette mit Testdaten.")
-
-        # --- Ergebnisse -------------------------------------------------
-        card3 = Card(self._main)
-        card3.pack(fill="both", expand=True, padx=22, pady=(8, 12))
-        kopf = tk.Frame(card3.body, bg=ui["surface"])
-        kopf.ui_key = "surface"
+        # --- Ergebnisse (füllt den restlichen Platz) ----------------------
+        card3 = Card(main)
+        card3.pack(fill="both", expand=True, padx=side, pady=(gap, SPACE["m"]))
+        kopf = frame(card3.body, "surface")
         kopf.pack(fill="x")
-        titel = tk.Label(kopf, text="Ergebnisse",
-                         font=(ui.get("family", family), 11, "bold"))
-        titel.ui_key, titel.ui_fg = "surface", "title"
-        titel.pack(side="left")
-        self.open_out_btn = ttk.Button(kopf, text="Ausgabeordner öffnen ↗",
+        label(kopf, "Ergebnisse", "surface", "title", 1, True).pack(side="left")
+        self.open_out_btn = ttk.Button(kopf, text="Ausgabeordner öffnen",
                                        command=self._open_output_dir)
         self.open_out_btn.pack(side="right")
-        Tooltip(self.open_out_btn, "Öffnet den Ordner mit den erzeugten PDFs und der Status-CSV.")
+        ttk.Button(kopf, text="Protokoll exportieren",
+                   command=self._export_log).pack(side="right", padx=gap)
+        ttk.Button(kopf, text="CSV exportieren",
+                   command=self._export_status_csv).pack(side="right")
 
         notebook = ttk.Notebook(card3.body)
-        notebook.pack(fill="both", expand=True, pady=(4, 0))
+        notebook.pack(fill="both", expand=True, pady=(gap, 0))
 
-        # Reiter: Statusübersicht
         status_frame = ttk.Frame(notebook)
-        notebook.add(status_frame, text="  Statusübersicht  ")
-        tree_wrap = ttk.Frame(status_frame)
-        tree_wrap.pack(fill="both", expand=True)
-        self.status_tree = ttk.Treeview(tree_wrap, columns=CSV_HEADER, show="headings")
+        notebook.add(status_frame, text="Statusübersicht")
+        self.status_tree = ttk.Treeview(status_frame, columns=CSV_HEADER, show="headings",
+                                        height=3)
         for col in CSV_HEADER:
             self.status_tree.heading(col, text=col)
-            width = 170 if col in ("Bemerkung", "Zugehoerigkeit") else 120
-            self.status_tree.column(col, width=width, anchor="w")
-        scroll = ttk.Scrollbar(tree_wrap, orient="vertical", command=self.status_tree.yview)
+            width = 150 if col in ("Bemerkung", "Zugehoerigkeit") else 110
+            self.status_tree.column(col, width=width, minwidth=50, anchor="w")
+        scroll = ttk.Scrollbar(status_frame, orient="vertical", command=self.status_tree.yview)
         self.status_tree.configure(yscrollcommand=scroll.set)
-        self.status_tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
+        self.status_tree.pack(side="left", fill="both", expand=True)
         self.status_tree.bind("<ButtonRelease-1>", self._on_status_click, add=True)
         self.status_tree.bind("<<TreeviewSelect>>", self._on_tree_select, add=True)
         Tooltip(self.status_tree, "Klick auf eine Zeile zeigt Foto, Zuschnitt und Karte.")
-        status_btns = ttk.Frame(status_frame)
-        status_btns.pack(fill="x", pady=(8, 2))
-        ttk.Button(status_btns, text="CSV exportieren ↓",
-                   command=self._export_status_csv).pack(side="right")
 
-        # Reiter: Protokoll (Entwicklerkonsole)
         log_frame = ttk.Frame(notebook)
-        notebook.add(log_frame, text="  Protokoll  ")
-        console_wrap = tk.Frame(log_frame, bg=ui.get("console_bg", "#111827"))
-        console_wrap.ui_key = "console_bg"
-        console_wrap.pack(fill="both", expand=True)
-        self.log_text = tk.Text(console_wrap, height=12, state="disabled",
-                                font=("Consolas", 10), wrap="none",
-                                bg=ui.get("console_bg", "#111827"),
-                                fg=ui.get("console_fg", "#E5E7EB"),
-                                insertbackground=ui.get("console_fg", "#E5E7EB"),
+        notebook.add(log_frame, text="Protokoll")
+        self.log_text = tk.Text(log_frame, height=4, width=20, state="disabled",
+                                font=("Consolas", 9), wrap="none",
+                                bg=ui["console_bg"], fg=ui["console_fg"],
+                                insertbackground=ui["console_fg"],
                                 relief="flat", highlightthickness=0)
         self.log_text.is_console = True
-        log_scroll = ttk.Scrollbar(console_wrap, orient="vertical",
-                                   command=self.log_text.yview)
+        log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=log_scroll.set)
-        self.log_text.tag_configure("INFO", foreground="#E5E7EB")
-        self.log_text.tag_configure("WARNING", foreground="#FACC15")
-        self.log_text.tag_configure("ERROR", foreground="#F87171")
-        self.log_text.pack(side="left", fill="both", expand=True)
         log_scroll.pack(side="right", fill="y")
-        log_btns = ttk.Frame(log_frame)
-        log_btns.pack(fill="x", pady=(8, 2))
-        ttk.Button(log_btns, text="Protokoll exportieren ↓",
-                   command=self._export_log).pack(side="right")
-
-        # --- Untere Statusleiste ----------------------------------------
-        bar = tk.Frame(self.root, bg=ui.get("border", "#E2E8F0"))
-        bar.ui_key = "border"
-        bar.pack(fill="x", side="bottom")
-        status_bar = tk.Label(bar, text="Bereit.", anchor="w",
-                              font=(family, 9), padx=22, pady=6)
-        status_bar.ui_key, status_bar.ui_fg = "border", "muted"
-        status_bar.pack(fill="x")
-        self.status_bar = status_bar
+        self.log_text.pack(side="left", fill="both", expand=True)
 
     # --- Bausteine -----------------------------------------------------
     def _card_title(self, parent, text: str) -> None:
         from . import theme as theme_mod
 
         ui = theme_mod.CURRENT_UI
-        label = tk.Label(parent, text=text,
-                         font=(ui.get("font_family", "Segoe UI"), 11, "bold"))
+        label = tk.Label(parent, text=text, bg=ui["surface"], fg=ui.get("title", ui["text"]),
+                         font=(ui.get("font_family", "Segoe UI"), ui.get("font_size", 10) + 1, "bold"))
         label.ui_key, label.ui_fg = "surface", "title"
         label.pack(anchor="w")
 
@@ -376,16 +318,13 @@ class MainWindow:
         from . import theme as theme_mod
 
         ui = theme_mod.CURRENT_UI
-        frame = tk.Frame(parent, bg=ui["surface"])
-        frame.ui_key = "surface"
-        frame.grid(row=0, column=column, sticky="ew", padx=(0, 12))
-        cap = tk.Label(frame, text=caption,
-                       font=(ui.get("font_family", "Segoe UI"), 9, "bold"),
+        cap = tk.Label(parent, text=caption, bg=ui["surface"], fg=ui["muted"],
+                       font=(ui.get("font_family", "Segoe UI"), ui.get("font_size", 10) - 1),
                        anchor="w")
         cap.ui_key, cap.ui_fg = "surface", "muted"
-        cap.pack(fill="x", pady=(0, 4))
-        combo = ttk.Combobox(frame, state="readonly")
-        combo.pack(fill="x")
+        cap.grid(row=0, column=column, sticky="ew")
+        combo = ttk.Combobox(parent, state="readonly", width=12)
+        combo.grid(row=1, column=column, sticky="ew", padx=(0, SPACE["m"]))
         combo.bind("<<ComboboxSelected>>", on_select)
         return combo
 
@@ -395,19 +334,18 @@ class MainWindow:
         ui = theme_mod.CURRENT_UI
         row = tk.Frame(parent, bg=ui["surface"])
         row.ui_key = "surface"
-        row.pack(fill="x", pady=5)
-        cap = tk.Label(row, text=label, width=18, anchor="w",
-                       font=(ui.get("font_family", "Segoe UI"), 10, "bold"))
+        row.pack(fill="x", pady=(SPACE["s"], 0))
+        cap = tk.Label(row, text=label, width=16, anchor="w", bg=ui["surface"], fg=ui["text"],
+                       font=(ui.get("font_family", "Segoe UI"), ui.get("font_size", 10)))
         cap.ui_key, cap.ui_fg = "surface", "text"
-        cap.pack(side="left", padx=(0, 10))
+        cap.pack(side="left")
         var = tk.StringVar()
-        entry = ttk.Entry(row, textvariable=var)
-        entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
         browse = ttk.Button(row, text="Durchsuchen", command=browse_cmd)
-        browse.pack(side="left")
+        browse.pack(side="right")
+        entry = ttk.Entry(row, textvariable=var, width=10)
+        entry.pack(side="left", fill="x", expand=True, padx=(0, SPACE["m"]))
         Tooltip(browse, f"{label} auswählen – oder die Datei/den Ordner ins Feld ziehen.")
         enable_dnd(entry, lambda paths_: drop_cb(paths_[0]))
-        # Variablen referenzieren
         if "Foto" in label:
             self.input_var = var
         elif "Mitarbeiter" in label:
@@ -415,19 +353,6 @@ class MainWindow:
         else:
             self.out_var = var
         return entry
-
-    # --- Scrollverhalten des Hauptbereichs -----------------------------
-    def _on_main_configure(self, _event=None) -> None:
-        self._main_canvas.configure(scrollregion=self._main_canvas.bbox("all"))
-
-    def _on_canvas_resize(self, event) -> None:
-        self._main_canvas.itemconfigure(self._main_window, width=event.width)
-
-    def _on_mousewheel(self, event) -> None:
-        try:
-            self._main_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-        except Exception:
-            pass
 
     # ------------------------------------------------------------------
     # Profile / Layouts
@@ -478,22 +403,28 @@ class MainWindow:
 
     def _ask_name(self, title: str, initial: str = "") -> str | None:
         dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
         dialog.title(title)
-        dialog.transient(self.root)
-        dialog.geometry("340x130")
-        ttk.Label(dialog, text="Name:").pack(padx=12, pady=(14, 2), anchor="w")
+        ttk.Label(dialog, text="Name:").pack(padx=12, pady=(12, 2), anchor="w")
         var = tk.StringVar(value=initial)
         entry = ttk.Entry(dialog, textvariable=var, width=32)
-        entry.pack(padx=12, pady=2, fill="x")
+        entry.pack(padx=12, fill="x")
         result: dict = {"value": None}
 
-        def ok():
+        def ok(_event=None):
             value = var.get().strip()
             if value:
                 result["value"] = value
                 dialog.destroy()
 
-        ttk.Button(dialog, text="OK", command=ok).pack(pady=10)
+        buttons = ttk.Frame(dialog)
+        buttons.pack(fill="x", padx=12, pady=10)
+        ttk.Button(buttons, text="OK", style="Accent.TButton", command=ok).pack(side="right")
+        ttk.Button(buttons, text="Abbrechen", command=dialog.destroy).pack(side="right", padx=6)
+        dialog.bind("<Return>", ok)
+        dialog.bind("<Escape>", lambda _e: dialog.destroy())
+        show_window(dialog, self.root, 340, 130, 300, 120)
+        entry.focus_set()
         dialog.wait_window()
         return result["value"]
 
@@ -528,7 +459,8 @@ class MainWindow:
         if not profile:
             return
         if len(self.profiles) <= 1:
-            messagebox.showinfo(APP_TITLE, "Das letzte Profil kann nicht gelöscht werden.")
+            messagebox.showinfo(APP_TITLE, "Das letzte Profil kann nicht gelöscht werden.",
+                                parent=self.root)
             return
         if messagebox.askyesno(APP_TITLE, f"Profil '{profile.name}' wirklich löschen?"):
             delete_profile(profile)
@@ -625,6 +557,7 @@ class MainWindow:
         layout = profile.active_layout()
         self.generate_btn.configure(state="disabled")
         self.cancel_btn.configure(state="normal")
+        self.cancel_btn.grid()
         self.status_pill.set("arbeit")
         self.progress["value"] = 0
         self.progress_label.configure(text=PHASE_EXCEL)
@@ -690,7 +623,8 @@ class MainWindow:
             text="Generierung abgebrochen – keine Ausgabedateien geschrieben.")
         self.status_pill.set("bereit")
         self._update_status_bar(
-            f"Abgebrochen – {len(result.records)} Karten in der Zwischenübersicht.")
+            f"Abgebrochen, keine Ausgabedateien – {len(result.records)} Karten "
+            "in der Zwischenübersicht.")
 
     def _finish_generation(self, result) -> None:
         self.last_result = result
@@ -717,7 +651,7 @@ class MainWindow:
                 "Der Lauf ist mit Fehlern beendet:\n\n" + "\n".join(result.errors[:8]))
         else:
             self.status_pill.set("fertig")
-            self.progress_label.configure(text=PHASE_FERTIG)
+            self.progress_label.configure(text=f"{PHASE_FERTIG} {summary}")
             extra = ""
             if result.warnings:
                 extra = f"\n\n{len(result.warnings)} Warnung(en) – Details im Protokoll."
@@ -779,8 +713,12 @@ class MainWindow:
         profile = self._current_profile()
         if not profile:
             return
-        PreviewDialog(self.root, record, profile.active_layout(), self.settings,
-                      logo=load_profile_logo(profile))
+        alt = self.root.__dict__.get("_open_windows", {}).get("preview")
+        if alt is not None and alt.winfo_exists():
+            alt.close()   # immer die zuletzt angeklickte Person zeigen
+        open_once(self.root, "preview", lambda: PreviewDialog(
+            self.root, record, profile.active_layout(), self.settings,
+            logo=load_profile_logo(profile)))
 
     def _open_output_dir(self) -> None:
         """Öffnet den Ausgabe-Ordner im Explorer."""
@@ -822,17 +760,22 @@ class MainWindow:
     def _open_settings(self) -> None:
         from .dialogs import SettingsDialog
 
-        SettingsDialog(self.root, self.settings, on_theme_change=self._refresh_theme,
-                       profiles=self.profiles)
+        self._save_paths()   # getippte Pfade gelten auch für die Vorschau
+        open_once(self.root, "settings", lambda: SettingsDialog(
+            self.root, self.settings, on_theme_change=self._sync_from_settings,
+            profiles=self.profiles))
 
     def _open_configurator(self) -> None:
         from .configurator import LayoutConfigurator
 
         profile = self._current_profile()
         if not profile:
-            messagebox.showwarning(APP_TITLE, "Bitte zuerst ein Profil auswählen.")
+            messagebox.showwarning(APP_TITLE, "Bitte zuerst ein Profil auswählen.",
+                                   parent=self.root)
             return
-        LayoutConfigurator(self.root, profile, self.settings)
+        self._save_paths()
+        open_once(self.root, "configurator", lambda: LayoutConfigurator(
+            self.root, profile, self.settings, on_saved=self._on_profile_selected))
 
     def _configure_status_tags(self) -> None:
         """Zebrastreifen der Status-Tabelle themegerecht färben.
@@ -869,7 +812,7 @@ class MainWindow:
     def _open_selftest(self) -> None:
         from .dialogs import SelfTestDialog
 
-        SelfTestDialog(self.root)
+        open_once(self.root, "selftest", lambda: SelfTestDialog(self.root))
 
     def _refresh_theme(self) -> None:
         """Wendet das konfigurierte Farbschema auf alle Fenster an."""
@@ -880,6 +823,12 @@ class MainWindow:
         except Exception:
             pass
         self.status_pill.set(self.status_pill._state)
+        for level, color in (("INFO", ui["console_fg"]), ("WARNING", ui["console_fg"]),
+                             ("ERROR", ui["console_fg"])):
+            if ui.get("preset") != "hochkontrast":
+                color = {"WARNING": "#FACC15", "ERROR": "#F87171"}.get(level, color)
+            self.log_text.tag_configure(level, foreground=color)
+        self._scroll.refresh()
         self._configure_status_tags()
         self._on_tree_select()
 
@@ -904,15 +853,17 @@ class MainWindow:
 
     def _on_close(self) -> None:
         try:
-            from .dpi import format_geometry
-
+            close_all(self.root)   # offene Dialoge speichern zuerst
             root = self.root
-            self.settings.data["window_geometry"] = format_geometry(
-                root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y())
+            state = root.state()
+            self.settings.data["window_zoomed"] = state == "zoomed"
+            # Minimiert/maximiert keine Maße speichern (Windows meldet -32000).
+            if state == "normal":
+                self.settings.data["window_geometry"] = format_geometry(
+                    root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y())
             self._save_paths()
-            self.settings.save()
-        except Exception:
-            pass
+        except Exception as exc:
+            self.logger.error("Zustand beim Beenden nicht gespeichert: %s", exc)
         self.root.destroy()
 
     # ------------------------------------------------------------------
@@ -937,6 +888,8 @@ class MainWindow:
         try:
             while True:
                 item = self._progress_queue.get_nowait()
+                if item[0] in ("done", "error"):
+                    self.cancel_btn.grid_remove()
                 if item[0] == "done":
                     self.generate_btn.configure(state="normal")
                     self.cancel_btn.configure(state="disabled")
@@ -972,12 +925,35 @@ class MainWindow:
         self.root.after(150, self._poll_queues)
 
     def _update_status_bar(self, text: str) -> None:
-        self.status_bar.configure(text=text)
+        self.progress_label.configure(text=text)
 
 
 # ---------------------------------------------------------------------------
 # Einstieg
 # ---------------------------------------------------------------------------
+
+def install_error_handler(root: tk.Tk) -> None:
+    """Unerwartete Fehler sichtbar machen (die Konsole der EXE ist ausgeblendet)."""
+    offen = [False]
+
+    def melden(exc_type, exc, tb) -> None:
+        get_logger().error("Unerwarteter Fehler: %s",
+                           "".join(traceback.format_exception(exc_type, exc, tb)))
+        if offen[0]:
+            return
+        offen[0] = True
+        try:
+            parent = root.grab_current() or root
+            if isinstance(exc, OSError):   # Export/Speichern ohne Recht oder gesperrt
+                text = paths.access_error_text(exc)
+            else:
+                text = f"Unerwarteter Fehler:\n{exc}\n\nDetails stehen im Protokoll."
+            messagebox.showerror(APP_TITLE, text, parent=parent)
+        finally:
+            offen[0] = False
+
+    root.report_callback_exception = melden
+
 
 def run_app() -> None:
     setup_logging("INFO")
@@ -990,6 +966,7 @@ def run_app() -> None:
         root = TkinterDnD.Tk()
     except Exception:
         root = tk.Tk()
+    install_error_handler(root)
     settings = AppSettings()
     MainWindow(root, settings)
     root.mainloop()
@@ -1009,6 +986,10 @@ def gui_smoke() -> int:
         except Exception:
             root = tk.Tk()
         root.withdraw()
+        # Fehler in Tk-Callbacks würden sonst nur ausgegeben und übersehen.
+        callback_fehler: list[str] = []
+        root.report_callback_exception = lambda *exc: callback_fehler.append(
+            "".join(traceback.format_exception(*exc)))
         settings = AppSettings()
         win = MainWindow(root, settings)
         root.update()
@@ -1027,6 +1008,12 @@ def gui_smoke() -> int:
 
         cfg = LayoutConfigurator(root, win.profiles[0], settings)
         root.update()
+        # Scrollleiste/Mausrad des Eigenschaftenbereichs ansprechen.
+        from types import SimpleNamespace
+
+        cfg.property_canvas.yview_scroll(1, "units")
+        cfg._on_property_mousewheel(SimpleNamespace(delta=-120))
+        root.update()
         # Undo/Redo, Einrasten und Raster bedienen (darf nicht werfen)
         cfg.snap_var.set(False)
         cfg._add_element()
@@ -1038,17 +1025,26 @@ def gui_smoke() -> int:
         cfg._del_element()
         cfg.undo()
         root.update()
-        # Kreuz-Element mit Berechtigungs-Zuordnung (darf nicht werfen)
+        # Berechtigung direkt im Kreuzfeld auswählen und übernehmen.
+        smoke_permission = {
+            "name": "GUI-Smoke-Berechtigung", "spalte": "X",
+            "gesetzt": "1", "nicht_gesetzt": "",
+        }
+        settings.berechtigungen.append(smoke_permission)
         cfg.new_type_var.set("kreuz")
         cfg._add_element()
         root.update()
-        namen = cfg._berechtigung_namen()
-        cfg.props["schluessel"].set(namen[0] if namen else "Smoke-Test")
-        cfg._on_berechtigung_gewaehlt()
-        root.update()
-        cfg._update_schluessel_status()
-        root.update()
+        cfg.props["field"].set("GUI-Smoke-Berechtigung")
+        cfg._apply_props()
+        if (cfg.selected is None
+                or cfg.selected.field != "berechtigungen.GUI-Smoke-Berechtigung"):
+            raise AssertionError("Kreuzfeld wurde nicht als Berechtigung gespeichert")
+        cfg._del_element()
+        cfg.new_type_var.set("text")
         cfg.close()
+        settings.berechtigungen[:] = [
+            entry for entry in settings.berechtigungen
+            if entry.get("name") != "GUI-Smoke-Berechtigung"]
 
         dlg = SettingsDialog(root, settings, profiles=win.profiles)
         root.update()
@@ -1080,7 +1076,12 @@ def gui_smoke() -> int:
         wb.save(str(probe))
         dlg.settings.data["last_excel_path"] = str(probe)
         dlg._vorschau_laden()
-        root.update()
+        ende = time.time() + 30
+        while dlg._vorschau_laedt and time.time() < ende:
+            root.update()
+            time.sleep(0.02)
+        if not dlg._vorschau_tree.get_children():
+            raise AssertionError("Excel-Vorschau wurde nicht geladen")
         dlg.settings.berechtigungen.append({"name": "Smoke-Test", "spalte": "EBO64a",
                                             "gesetzt": "1", "nicht_gesetzt": ""})
         dlg._berecht_refresh()
@@ -1194,6 +1195,9 @@ def gui_smoke() -> int:
             pass
 
         root.destroy()
+        if callback_fehler:
+            print("\n".join(callback_fehler))
+            return 1
         print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test, "
               "Vorschau – hell, dunkel und simuliert 150 % ok.")
         return 0

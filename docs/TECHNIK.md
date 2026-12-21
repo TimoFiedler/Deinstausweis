@@ -201,18 +201,22 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 oder statisch (`extra.checked`) folgt. Die **Berechtigungs-Zuordnung**
 (`settings.berechtigungen`, Seite „Berechtigungen“ im Seitenmenü der
 Einstellungen) wird beim Einlesen per
-`wende_berechtigungen_an` ausgewertet: benannte Spaltenwerte (gesetzt /
-nicht gesetzt) landen unter dem Berechtigungsnamen in `flex_items` bzw.
-`extras`. Die Entscheidung „gesetzt“ trifft zentral `wert_ist_gesetzt`
-(Vorrang: nicht-gesetzt-Liste, dann gesetzt-Liste, sonst Standard
-1/wahr/x/ja …) – dieselbe Funktion wertet die **Excel-Live-Vorschau** der
-Einstellungs-Seite aus (`lese_vorschau`, `spalte_index`, `spaltenwerte` in
-`excel_parser.py`), sodass Vorschau und Ausgabe immer übereinstimmen. Die
-Kreuz-Schlüssel-Suche ist tolerant (Groß/Klein, Leerzeichen, Umlaute –
-„Führraum“ ≡ „Fuehrraum“). Der Konfigurator koppelt neue Kästchen automatisch
-(`field=flex_items`, Schlüssel = `schluessel_vorschlag` aus `rendering.py`:
-nächster Text rechts auf gleicher Höhe bzw. erster freier Tabellenname) und
-zeigt im Eigenschaftsfeld „Berechtigung“ die Tabellennamen als Auswahlliste.
+`wende_berechtigungen_an` ausgewertet: der boolesche Wert landet unter dem
+Berechtigungsnamen in `Person.berechtigungen`; `flex_items` und `extras.<Name>`
+werden als Kompatibilitätsspiegel für bestehende Layouts aktualisiert. Die
+Entscheidung „gesetzt“ trifft zentral `wert_ist_gesetzt` (Vorrang:
+nicht-gesetzt-Liste, dann gesetzt-Liste, sonst Standard 1/wahr/x/ja …) –
+dieselbe Funktion wertet die **Excel-Live-Vorschau** der Einstellungs-Seite aus
+(`lese_vorschau`, `spalte_index`, `spaltenwerte` in `excel_parser.py`), sodass
+Vorschau und Ausgabe immer übereinstimmen. Neue Kreuz-Elemente im Konfigurator
+verwenden die Auswahlliste aus Einstellungen → Berechtigungen und speichern
+die direkte Bindung `field=berechtigungen.<Name>`; „statisch“ bleibt als
+Alternative verfügbar. Bestehende `flex_items`-/`kuerzel`-Listen- und
+`extras.<Spalte>`-Bindungen sowie ältere direkte Felder werden beim Öffnen
+zugeordnet oder als kompatible Optionen erhalten. `rendering._kreuz_gesetzt`
+prüft zuerst den expliziten booleschen Wert und fällt bei fehlender Zuordnung
+auf Listen-/Extras-Werte zurück. Die Kreuz-Schlüssel-Suche ist tolerant
+(Groß/Klein, Leerzeichen, Umlaute – „Führraum“ ≡ „Fuehrraum“).
 Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
 (`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
 Referenz – Positionen auf diesen Abständen rasten ein und werden als
@@ -222,7 +226,7 @@ Box, rückt alles darunter nach unten (Fluss-Prinzip, Zeile = gleiche
 y-Position, gemeinsamer Versatz).
 **Felder**: `name`, `nachname`, `vorname`, `zugehoerigkeit`, `personalnummer`,
 `flex_items` (1-Tätigkeiten, mehrzeilig), `kuerzel`, `kuerzel_klartext`,
-`extras.<Spaltenname>`.
+`berechtigungen.<Name>` (boolesches Berechtigungsfeld) und `extras.<Spaltenname>`.
 
 ## 5. Foto-Pipeline (photo.py)
 
@@ -310,7 +314,7 @@ aus dem Bündel geladen (unabhängig von `cv2.data`).
 
 ## 9. Tests, CI und Qualitätstechnik
 
-- **pytest-Suite** (`tests/`, 158 Tests): Parser, Matching, Foto-Pipeline,
+- **pytest-Suite** (`tests/`, 231 Tests): Parser, Matching, Foto-Pipeline,
   Rendering (Golden Images mit Pixel-Toleranz), PDF, Status/CSV, Logging,
   Einstellungen, Profile, Robustheit (defekte Dateien), Abbruch, DPI,
   Theme, Vorschau-Korrektur. `python -m pytest tests/`

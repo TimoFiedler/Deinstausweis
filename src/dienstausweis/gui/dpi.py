@@ -77,12 +77,13 @@ def apply_scaling(root) -> float:
 # Fenstergemerke (Größe/Position) – rein rechnerisch, ohne tkinter
 # ---------------------------------------------------------------------------
 
-_GEOMETRY_RE = __import__("re").compile(r"^(\d+)x(\d+)([+-]\d+)([+-]\d+)$")
+_GEOMETRY_RE = __import__("re").compile(r"^(\d+)x(\d+)(\+?-?\d+)(\+?-?\d+)$")
 
 
 def format_geometry(width: int, height: int, x: int, y: int) -> str:
     """Fenstergeometrie als speicherbaren String (Tk-Syntax)."""
-    return f"{int(width)}x{int(height)}{int(x):+d}{int(y):+d}"
+    # "+-8" = 8 px links vom Bildschirmrand; "-8" hieße für Tk "vom rechten Rand".
+    return f"{int(width)}x{int(height)}+{int(x)}+{int(y)}"
 
 
 def parse_geometry(value: str) -> tuple[int, int, int, int] | None:
@@ -94,7 +95,7 @@ def parse_geometry(value: str) -> tuple[int, int, int, int] | None:
     width, height = int(w), int(h)
     if width < 200 or height < 150:      # unplausibel klein -> verwerfen
         return None
-    return width, height, int(x), int(y)
+    return width, height, int(x.lstrip("+")), int(y.lstrip("+"))
 
 
 def clamp_to_screen(screen_w: int, screen_h: int, width: int, height: int,
@@ -107,6 +108,38 @@ def clamp_to_screen(screen_w: int, screen_h: int, width: int, height: int,
     max_w = max(600, int(screen_w) - int(reserve_w))
     max_h = max(400, int(screen_h) - int(reserve_h))
     return min(int(width), max_w), min(int(height), max_h)
+
+
+def centered_position(parent: tuple[int, int, int, int] | None, width: int, height: int,
+                      screen_w: int, screen_h: int) -> tuple[int, int]:
+    """Position mittig zum Elternfenster (x, y, w, h), sonst mittig am Bildschirm."""
+    px, py, pw, ph = parent or (0, 0, screen_w, screen_h - 60)
+    x, y = px + (pw - width) // 2, py + (ph - height) // 2
+    # Auf dem Hauptbildschirm vollständig sichtbar halten; Nebenmonitore
+    # (Koordinaten außerhalb) bleiben unangetastet.
+    if 0 <= px + pw // 2 < screen_w and 0 <= py + ph // 2 < screen_h:
+        x = max(0, min(x, screen_w - width))
+        y = max(0, min(y, screen_h - height - 60))
+    return x, y
+
+
+def position_visible(x: int, y: int, width: int, root) -> bool:
+    """True, wenn die Titelzeile einer gespeicherten Position erreichbar ist."""
+    import sys
+
+    punkt_x, punkt_y = x + width // 2, y + 15
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            user32.MonitorFromPoint.restype = ctypes.c_void_p
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            return bool(user32.MonitorFromPoint(wintypes.POINT(punkt_x, punkt_y), 0))
+        except Exception:
+            pass
+    return 0 <= punkt_x < root.winfo_screenwidth() and 0 <= punkt_y < root.winfo_screenheight()
 
 
 def fit_window(root, width: int, height: int) -> None:

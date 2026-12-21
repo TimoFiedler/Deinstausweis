@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
-import threading
 import tkinter as tk
 import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .common import ColorButton
-from .theme import PRESETS, resolve_ui
+from ..logging_setup import get_logger
+from .common import ColorButton, ScrollFrame, run_in_background, wrap_label
+from .dpi import scale_factor
+from .theme import PRESETS, SPACE, mix, resolve_ui, system_high_contrast_ui
+from .windows import show_window
 
 # Einträge des Seitenmenüs in den Einstellungen (Reihenfolge = Anzeige).
 SETTINGS_TABS = ("Allgemein", "Logo", "Spaltenzuordnung", "Berechtigungen",
                  "Ausgabe", "Log")
+
+
+def _lesefehler(fehler: Exception) -> str:
+    if isinstance(fehler, FileNotFoundError):
+        return "Die Datei wurde nicht gefunden. Bitte über „Datei wählen“ neu auswählen."
+    if isinstance(fehler, PermissionError):
+        return "Kein Lesezugriff. Datei in Excel schließen oder Rechte prüfen, dann „Aktualisieren“."
+    return f"Die Datei konnte nicht gelesen werden: {fehler}"
 
 
 class SettingsDialog(tk.Toplevel):
@@ -21,32 +31,45 @@ class SettingsDialog(tk.Toplevel):
 
     def __init__(self, master, settings, on_theme_change=None, profiles=None):
         super().__init__(master)
+        self.withdraw()
         self.settings = settings
         self._theme_cb = on_theme_change
         self._profiles = list(profiles or [])
         self._logo_ref = None
         self._logo_cb = None
         self.title("Einstellungen")
-        from .dpi import fit_window
-
-        fit_window(self, 880, 640)
-        self.minsize(720, 500)
         self.protocol("WM_DELETE_WINDOW", self.close)
+
+        # Untere Leiste zuerst: sie bleibt auch bei viel Inhalt sichtbar.
+        buttons = ttk.Frame(self)
+        buttons.pack(side="bottom", fill="x", padx=SPACE["l"], pady=SPACE["m"])
+        ttk.Button(buttons, text="Auf Standard zurücksetzen",
+                   command=self._reset).pack(side="left")
+        ttk.Button(buttons, text="Schließen", style="Accent.TButton",
+                   command=self.close).pack(side="right")
+        self._hinweis_label = ttk.Label(
+            buttons, style="Muted.TLabel",
+            text="Änderungen werden beim Schließen gespeichert.")
+        self._hinweis_label.pack(side="right", padx=SPACE["l"])
 
         # Seitenmenü links, Inhaltsbereich rechts
         body = ttk.Frame(self)
-        body.pack(fill="both", expand=True, padx=8, pady=(8, 0))
-        self._menu = tk.Frame(body, width=190)
+        body.pack(fill="both", expand=True, padx=SPACE["m"], pady=(SPACE["m"], 0))
+        self._menu = tk.Frame(body, width=int(170 * scale_factor(self)))
         self._menu.pack(side="left", fill="y")
         self._menu.pack_propagate(False)
         self._trennlinie = tk.Frame(body, width=1)
+        self._trennlinie.ui_key = "border"
         self._trennlinie.pack(side="left", fill="y")
         self._inhalt = ttk.Frame(body)
-        self._inhalt.pack(side="left", fill="both", expand=True, padx=(14, 0))
+        self._inhalt.pack(side="left", fill="both", expand=True, padx=(SPACE["l"], 0))
 
         self._seiten: dict[str, ttk.Frame] = {}
         self._menuepunkte: dict[str, tk.Label] = {}
         self._aktive_seite = ""
+        self._vorschau_angefordert = False
+        self._vorschau_laedt = False
+        self._vorschau_auftrag = 0
 
         self._build_general()
         self._build_logo()
@@ -55,62 +78,69 @@ class SettingsDialog(tk.Toplevel):
         self._build_output()
         self._build_log()
 
-        buttons = ttk.Frame(self)
-        buttons.pack(fill="x", padx=8, pady=8)
-        ttk.Button(buttons, text="Auf Standard zurücksetzen",
-                   command=self._reset).pack(side="left")
-        self._hinweis_label = ttk.Label(
-            buttons, text="Änderungen werden beim Schließen automatisch gespeichert.")
-        self._hinweis_label.pack(side="left", padx=12)
-        ttk.Button(buttons, text="Schließen", command=self.close).pack(side="right")
         self._zeige_seite(SETTINGS_TABS[0])
+        show_window(self, master, 880, 640, 640, 420)
         self._menu_farben()
 
     # --- Seitenmenü -----------------------------------------------------
     def _neue_seite(self, name: str, titel: str, beschreibung: str = "") -> ttk.Frame:
-        """Inhaltsrahmen einer Seite anlegen und den Menüeintrag links erzeugen."""
-        frame = ttk.Frame(self._inhalt)
-        self._seiten[name] = frame
-        eintrag = tk.Label(self._menu, text="   " + name, anchor="w",
-                           padx=8, pady=9, cursor="hand2")
+        """Scrollbare Seite anlegen und den Menüeintrag links erzeugen."""
+        seite = ScrollFrame(self._inhalt)
+        self._seiten[name] = seite
+        eintrag = tk.Label(self._menu, text=name, anchor="w", padx=SPACE["l"],
+                           pady=SPACE["m"], cursor="hand2")
         eintrag.pack(fill="x")
         eintrag.bind("<Button-1>", lambda _e, n=name: self._zeige_seite(n))
         eintrag.bind("<Enter>", lambda _e, w=eintrag: self._menu_hover(w))
         eintrag.bind("<Leave>", lambda _e: self._menu_farben())
         self._menuepunkte[name] = eintrag
 
-        ui = resolve_ui(self.settings)
-        groesse = int(ui.get("font_size", 10))
-        familie = str(ui.get("font_family", "Segoe UI"))
-        kopf = ttk.Frame(frame)
-        kopf.pack(fill="x", pady=(2, 12))
-        ttk.Label(kopf, text=titel,
-                  font=(familie, groesse + 4, "bold")).pack(anchor="w")
+        frame = ttk.Frame(seite.inner)
+        frame.pack(fill="both", expand=True, padx=(0, SPACE["m"]))
+        ttk.Label(frame, text=titel, style="Title.TLabel").pack(anchor="w", pady=(SPACE["xs"], 0))
         if beschreibung:
-            ttk.Label(kopf, text=beschreibung, wraplength=560,
-                      foreground=ui.get("muted", "#666666")
-                      ).pack(anchor="w", pady=(4, 0))
+            wrap_label(ttk.Label(frame, text=beschreibung, style="Muted.TLabel")).pack(
+                fill="x", pady=(SPACE["xs"], SPACE["s"]))
         return frame
 
-    def _abschnitt(self, frame: ttk.Frame, titel: str,
-                   beschreibung: str = "") -> None:
+    def _abschnitt(self, frame: ttk.Frame, titel: str, beschreibung: str = "") -> None:
         """Zwischenüberschrift innerhalb einer Seite (mit Trennlinie)."""
-        ui = resolve_ui(self.settings)
-        groesse = int(ui.get("font_size", 10))
-        familie = str(ui.get("font_family", "Segoe UI"))
-        ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(14, 8))
-        ttk.Label(frame, text=titel,
-                  font=(familie, groesse + 1, "bold")).pack(anchor="w")
+        ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(SPACE["l"], SPACE["s"]))
+        ttk.Label(frame, text=titel, style="Section.TLabel").pack(anchor="w")
         if beschreibung:
-            ttk.Label(frame, text=beschreibung, wraplength=560,
-                      foreground=ui.get("muted", "#666666")
-                      ).pack(anchor="w", pady=(2, 6))
+            wrap_label(ttk.Label(frame, text=beschreibung, style="Muted.TLabel")).pack(
+                fill="x", pady=(SPACE["xs"], SPACE["s"]))
+
+    @staticmethod
+    def _formular(parent) -> ttk.Frame:
+        """Zweispaltiges Formular: Beschriftung links, Eingabe rechts."""
+        grid = ttk.Frame(parent)
+        grid.pack(fill="x", pady=SPACE["s"])
+        grid.columnconfigure(1, weight=1)
+        grid._zeile = 0
+        return grid
+
+    @staticmethod
+    def _zeile(grid: ttk.Frame, text: str, *widgets, expand: bool = False) -> None:
+        ttk.Label(grid, text=text).grid(row=grid._zeile, column=0, sticky="w",
+                                        padx=(0, SPACE["l"]), pady=SPACE["xs"])
+        reihe = ttk.Frame(grid)
+        reihe.grid(row=grid._zeile, column=1, sticky="ew", pady=SPACE["xs"])
+        reihe.lower()   # unter die Eingaben, sonst verdeckt der Container sie
+        for i, w in enumerate(widgets):
+            w.pack(in_=reihe, side="left", fill="x" if expand else "none",
+                   expand=expand, padx=(0 if i == 0 else SPACE["s"], 0))
+        grid._zeile += 1
 
     def _zeige_seite(self, name: str) -> None:
+        # Excel erst lesen, wenn die Seite wirklich gebraucht wird.
+        if name == "Berechtigungen" and not self._vorschau_angefordert:
+            self._vorschau_laden()
         for seite in self._seiten.values():
             seite.pack_forget()
         if name in self._seiten:
             self._seiten[name].pack(fill="both", expand=True)
+            self._seiten[name].refresh()
             self._aktive_seite = name
         self._menu_farben()
 
@@ -132,8 +162,9 @@ class SettingsDialog(tk.Toplevel):
                             foreground=ui.get("text", "#1E293B"))
         self._menu.configure(background=ui.get("background", "#F3F6FB"))
         self._trennlinie.configure(background=ui.get("border", "#E2E8F0"))
-        if hasattr(self, "_hinweis_label"):
-            self._hinweis_label.configure(foreground=ui.get("muted", "#5C6B80"))
+        if hasattr(self, "_vorschau_tree"):
+            self._vorschau_tree.tag_configure(
+                "gesetzt", background=mix(ui["surface"], ui["success"], 0.18))
 
     # --- Allgemein (inkl. Oberfläche) -----------------------------------
     def _build_general(self) -> None:
@@ -142,75 +173,55 @@ class SettingsDialog(tk.Toplevel):
             "Reihenfolge, Fotozuordnung und das Farbschema der Oberfläche. "
             "Farbänderungen wirken sofort.")
 
+        grid = self._formular(frame)
         self.sort_var = tk.StringVar(value=self.settings.get("sort_order", "name"))
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Reihenfolge der Personen:", width=28).pack(side="left")
-        ttk.Combobox(row, textvariable=self.sort_var, state="readonly", width=16,
-                     values=("name", "excel", "dateiname")).pack(side="left")
-
+        self._zeile(grid, "Reihenfolge der Personen", ttk.Combobox(
+            grid, textvariable=self.sort_var, state="readonly", width=14,
+            values=("name", "excel", "dateiname")))
         self.threshold_var = tk.StringVar(value=str(self.settings.get("matching_threshold", 0.62)))
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Zuordnungsschwelle (0..1):", width=28).pack(side="left")
-        ttk.Entry(row, textvariable=self.threshold_var, width=8).pack(side="left")
-
+        self._zeile(grid, "Zuordnungsschwelle (0 bis 1)",
+                    ttk.Entry(grid, textvariable=self.threshold_var, width=8))
         self.recursive_var = tk.BooleanVar(value=bool(self.settings.get("scan_recursive", True)))
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Foto-Ordner:", width=28).pack(side="left")
-        ttk.Checkbutton(row, text="Unterordner mit durchsuchen",
-                        variable=self.recursive_var).pack(side="left")
+        self._zeile(grid, "Foto-Ordner", ttk.Checkbutton(
+            grid, text="Unterordner mit durchsuchen", variable=self.recursive_var))
 
-        # Abschnitt Oberfläche (ehemals eigener Reiter)
         self._abschnitt(frame, "Oberfläche",
-                        "Farbschema der Anwendung – alle Farben sind einzeln "
-                        "änderbar und werden sofort angewendet.")
+                        "Farbänderungen wirken sofort. „system“ folgt der Windows-Einstellung.")
         ui = resolve_ui(self.settings)
-
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Voreinstellung:", width=22).pack(side="left")
+        grid = self._formular(frame)
         self.ui_preset_var = tk.StringVar(value=ui.get("preset", "hell"))
-        preset = ttk.Combobox(row, textvariable=self.ui_preset_var, state="readonly",
-                              width=14, values=("hell", "dunkel", "system", "individuell"))
-        preset.pack(side="left")
+        preset = ttk.Combobox(grid, textvariable=self.ui_preset_var, state="readonly", width=14,
+                              values=("hell", "dunkel", "system", "individuell"))
         preset.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
-        ttk.Label(row, text="  'system' folgt automatisch der Windows-Einstellung"
-                  ).pack(side="left")
+        self._zeile(grid, "Voreinstellung", preset)
+        self.ui_font_var = tk.StringVar(value=str(ui.get("font_size", 10)))
+        entry = ttk.Entry(grid, textvariable=self.ui_font_var, width=6)
+        entry.bind("<FocusOut>", lambda e: self._ui_preview())
+        entry.bind("<Return>", lambda e: self._ui_preview())
+        self._zeile(grid, "Schriftgröße (pt)", entry)
 
+        farben = ttk.Frame(frame)
+        farben.pack(fill="x", pady=SPACE["s"])
+        farben.columnconfigure((1, 3), weight=1)
         self.ui_color_btns: dict[str, ColorButton] = {}
-        for key, label in (("background", "Hintergrund:"),
-                           ("surface", "Karten/Flächen:"),
-                           ("primary", "Marineblau (Panels):"),
-                           ("title", "Titeltext:"),
-                           ("accent", "Akzent (Aktionen):"),
-                           ("accent_text", "Akzent (Text/Links):"),
-                           ("text", "Text:"),
-                           ("muted", "Text gedämpft:"),
-                           ("entry_background", "Eingabefelder:"),
-                           ("border", "Rahmen:"),
-                           ("console_bg", "Konsole:")):
-            row = ttk.Frame(frame)
-            row.pack(fill="x", pady=2)
-            ttk.Label(row, text=label, width=22).pack(side="left")
-            btn = ColorButton(row, ui.get(key, "#000000"))
-            btn.pack(side="left")
+        for i, (key, label) in enumerate((
+                ("background", "Hintergrund"), ("surface", "Karten"),
+                ("primary", "Aktionsleiste"), ("title", "Titel"),
+                ("accent", "Akzent"), ("accent_text", "Akzent (Text)"),
+                ("text", "Text"), ("muted", "Text gedämpft"),
+                ("entry_background", "Eingabefelder"), ("border", "Rahmen"),
+                ("console_bg", "Protokoll"))):
+            zeile, spalte = divmod(i, 2)
+            ttk.Label(farben, text=label).grid(
+                row=zeile, column=2 * spalte, sticky="w", padx=(0, SPACE["m"]), pady=SPACE["xs"])
+            btn = ColorButton(farben, ui.get(key, "#000000"))
+            btn.grid(row=zeile, column=2 * spalte + 1, sticky="w",
+                     padx=(0, SPACE["l"]), pady=SPACE["xs"])
             btn.configure(command=self._ui_preview)
             self.ui_color_btns[key] = btn
 
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Schriftgröße:", width=22).pack(side="left")
-        self.ui_font_var = tk.StringVar(value=str(ui.get("font_size", 10)))
-        entry = ttk.Entry(row, textvariable=self.ui_font_var, width=6)
-        entry.pack(side="left")
-        ttk.Label(row, text="Punkt").pack(side="left", padx=4)
-        entry.bind("<FocusOut>", lambda e: self._ui_preview())
-        entry.bind("<Return>", lambda e: self._ui_preview())
-
-        ttk.Button(frame, text="Auf Schema-Hell zurücksetzen",
-                   command=self._reset_appearance).pack(anchor="w", pady=8)
+        ttk.Button(frame, text="Auf Schema „hell“ zurücksetzen",
+                   command=self._reset_appearance).pack(anchor="w", pady=SPACE["m"])
 
     def _apply_preset(self) -> None:
         preset = self.ui_preset_var.get()
@@ -263,27 +274,27 @@ class SettingsDialog(tk.Toplevel):
         links = ttk.Frame(body)
         links.pack(side="left", fill="both", expand=True)
         self.logo_tree = ttk.Treeview(links, columns=("status",), show="tree headings",
-                                      height=8, selectmode="browse")
+                                      height=6, selectmode="browse")
         self.logo_tree.heading("#0", text="Profil")
         self.logo_tree.heading("status", text="Logo")
-        self.logo_tree.column("#0", width=200)
-        self.logo_tree.column("status", width=90, anchor="center")
+        self.logo_tree.column("#0", width=150)
+        self.logo_tree.column("status", width=70, anchor="center")
         self.logo_tree.pack(fill="both", expand=True)
         self.logo_tree.bind("<<TreeviewSelect>>", lambda e: self._logo_anzeigen())
 
         rechts = ttk.Frame(body)
-        rechts.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        rechts.pack(side="left", fill="both", expand=True, padx=(SPACE["l"], 0))
         self.logo_preview = ttk.Label(rechts, anchor="center",
                                       text="(Profil auswählen)", relief="solid")
-        self.logo_preview.pack(fill="both", expand=True, pady=(0, 6))
+        self.logo_preview.pack(fill="both", expand=True, pady=(0, SPACE["s"]))
         btns = ttk.Frame(rechts)
         btns.pack(fill="x")
         ttk.Button(btns, text="Logo wählen …",
                    command=self._logo_waehlen).pack(side="left")
         ttk.Button(btns, text="Logo entfernen",
-                   command=self._logo_entfernen).pack(side="left", padx=6)
-        self.logo_info = ttk.Label(rechts, text="", wraplength=320)
-        self.logo_info.pack(fill="x", pady=(6, 0))
+                   command=self._logo_entfernen).pack(side="left", padx=SPACE["s"])
+        self.logo_info = wrap_label(ttk.Label(rechts, text="", style="Muted.TLabel"))
+        self.logo_info.pack(fill="x", pady=(SPACE["s"], 0))
 
         self._logo_liste_fuellen()
 
@@ -333,7 +344,7 @@ class SettingsDialog(tk.Toplevel):
         prof = self._logo_profile()
         if prof is None:
             messagebox.showinfo("Einstellungen",
-                                "Bitte zuerst ein Profil in der Liste auswählen.")
+                                "Bitte zuerst ein Profil in der Liste auswählen.", parent=self)
             return
         pfad = filedialog.askopenfilename(
             parent=self, title="Logo wählen",
@@ -348,7 +359,7 @@ class SettingsDialog(tk.Toplevel):
             messagebox.showerror(
                 "Einstellungen",
                 f"Das Logo konnte nicht übernommen werden:\n{exc}\n\n"
-                "Bitte eine gültige Bilddatei auswählen.")
+                "Bitte eine gültige Bilddatei auswählen.", parent=self)
             return
         self._logo_liste_fuellen()
 
@@ -369,33 +380,15 @@ class SettingsDialog(tk.Toplevel):
             "Erkannte Spaltennamen der Mitarbeiter.xlsx (kommagetrennt, "
             "tolerant bei Schreibweise).")
         self.col_vars: dict[str, tk.StringVar] = {}
+        grid = self._formular(frame)
         for key, label in (("nachname", "Nachname"), ("vorname", "Vorname"),
                            ("zugehoerigkeit", "Zugehörigkeit"),
                            ("personalnummer", "Personalnummer")):
-            row = ttk.Frame(frame)
-            row.pack(fill="x", pady=3)
-            ttk.Label(row, text=f"{label}:", width=18).pack(side="left")
             var = tk.StringVar(value=", ".join(self.settings.column_synonyms.get(key, [])))
             self.col_vars[key] = var
-            ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True)
+            self._zeile(grid, label, ttk.Entry(grid, textvariable=var), expand=True)
 
     # --- Berechtigungen (mit Excel-Live-Vorschau) -----------------------
-    def _excel_spalten(self) -> tuple:
-        """Spaltenköpfe der zuletzt gewählten Mitarbeiter.xlsx (für Auswahlfelder)."""
-        try:
-            from openpyxl import load_workbook
-
-            path = self.settings.get("last_excel_path", "")
-            if not path or not Path(path).is_file():
-                return ()
-            wb = load_workbook(str(path), read_only=True, data_only=True)
-            ws = wb.worksheets[0]
-            kopf = next(ws.iter_rows(min_row=1, max_row=1, values_only=True))
-            wb.close()
-            return tuple(str(c) for c in kopf if c)
-        except Exception:
-            return ()
-
     def _build_berechtigungen(self) -> None:
         """Zuordnungstabelle mit Excel-Live-Vorschau (Spalten/Werte auswählen)."""
         frame = self._neue_seite(
@@ -404,137 +397,103 @@ class SettingsDialog(tk.Toplevel):
             "wird und welche Zellwerte „gesetzt“ bzw. „nicht gesetzt“ bedeuten. "
             "Die Live-Vorschau zeigt die echten Daten – per Klick wählen Sie "
             "Spalte und Werte aus und sehen sofort, wer welche Berechtigung hat.")
-        body = ttk.Frame(frame)
-        body.pack(fill="both", expand=True)
+        def tabelle(parent, spalten, hoehe: int):
+            wrap = ttk.Frame(parent)
+            wrap.pack(fill="x")
+            tv = ttk.Treeview(wrap, columns=[k for k, _t, _w in spalten],
+                              show="headings", height=hoehe)
+            for key, text, breite in spalten:
+                tv.heading(key, text=text)
+                tv.column(key, width=breite, minwidth=40, anchor="w")
+            bar = ttk.Scrollbar(wrap, orient="vertical", command=tv.yview)
+            tv.configure(yscrollcommand=bar.set)
+            bar.pack(side="right", fill="y")
+            tv.pack(side="left", fill="x", expand=True)
+            return tv
 
-        # ---- links: Zuordnungstabelle + Wertezuordnung ----
-        links = ttk.Frame(body)
-        links.pack(side="left", fill="y")
-        tree_frame = ttk.Frame(links)
-        tree_frame.pack(fill="x")
-        tree = ttk.Treeview(tree_frame, columns=("a", "b", "c", "d"),
-                            show="headings", height=5)
-        tree.heading("a", text="Berechtigung")
-        tree.heading("b", text="Spalte")
-        tree.heading("c", text="gesetzt")
-        tree.heading("d", text="nicht gesetzt")
-        tree.column("a", width=140)
-        tree.column("b", width=85)
-        tree.column("c", width=70)
-        tree.column("d", width=85)
-        scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        tree.pack(side="left", fill="x")
-        scroll.pack(side="left", fill="y")
+        # 1) Zuordnungen ----------------------------------------------------
+        self._abschnitt(frame, "Zuordnungen")
+        tree = tabelle(frame, (("a", "Berechtigung", 180), ("b", "Spalte", 110),
+                               ("c", "gesetzt", 90), ("d", "nicht gesetzt", 90)), 4)
 
-        edit = ttk.Frame(links)
-        edit.pack(fill="x", pady=(6, 2))
         self._b_var_name = tk.StringVar()
         self._b_var_spalte = tk.StringVar()
         self._b_var_gesetzt = tk.StringVar()
         self._b_var_nicht = tk.StringVar()
-        ttk.Label(edit, text="Berechtigung:").grid(row=0, column=0, sticky="w", pady=1)
-        ttk.Entry(edit, textvariable=self._b_var_name, width=32).grid(row=0, column=1, sticky="we", pady=1)
-        ttk.Label(edit, text="Excel-Spalte:").grid(row=1, column=0, sticky="w", pady=1)
-        self._berecht_spalten_box = ttk.Combobox(
-            edit, textvariable=self._b_var_spalte, width=30)
-        self._berecht_spalten_box.grid(row=1, column=1, sticky="we", pady=1)
-        ttk.Label(edit, text="gesetzt-Werte:").grid(row=2, column=0, sticky="w", pady=1)
-        ttk.Entry(edit, textvariable=self._b_var_gesetzt, width=32).grid(row=2, column=1, sticky="we", pady=1)
-        ttk.Label(edit, text="nicht gesetzt:").grid(row=3, column=0, sticky="w", pady=1)
-        ttk.Entry(edit, textvariable=self._b_var_nicht, width=32).grid(row=3, column=1, sticky="we", pady=1)
-        edit.columnconfigure(1, weight=1)
-
-        btns = ttk.Frame(links)
-        btns.pack(fill="x", pady=2)
-        ttk.Button(btns, text="Hinzufügen/Ändern",
+        edit = ttk.Frame(frame)
+        edit.pack(fill="x", pady=(SPACE["m"], 0))
+        edit.columnconfigure((1, 3), weight=1, uniform="edit")
+        self._berecht_spalten_box = ttk.Combobox(edit, textvariable=self._b_var_spalte, width=12)
+        for i, (text, widget) in enumerate((
+                ("Berechtigung", ttk.Entry(edit, textvariable=self._b_var_name, width=12)),
+                ("Excel-Spalte", self._berecht_spalten_box),
+                ("gesetzt-Werte", ttk.Entry(edit, textvariable=self._b_var_gesetzt, width=12)),
+                ("nicht gesetzt", ttk.Entry(edit, textvariable=self._b_var_nicht, width=12)))):
+            zeile, spalte = divmod(i, 2)
+            ttk.Label(edit, text=text).grid(row=zeile, column=2 * spalte, sticky="w",
+                                            padx=(0, SPACE["s"]), pady=SPACE["xs"])
+            widget.grid(row=zeile, column=2 * spalte + 1, sticky="ew",
+                        padx=(0, SPACE["l"] if spalte == 0 else 0), pady=SPACE["xs"])
+        btns = ttk.Frame(frame)
+        btns.pack(fill="x", pady=SPACE["s"])
+        ttk.Button(btns, text="Hinzufügen / Ändern",
                    command=self._berecht_speichern).pack(side="left")
         ttk.Button(btns, text="Entfernen",
-                   command=self._berecht_entfernen).pack(side="left", padx=6)
+                   command=self._berecht_entfernen).pack(side="left", padx=SPACE["s"])
 
-        ttk.Separator(links, orient="horizontal").pack(fill="x", pady=6)
-        self._werte_label = ttk.Label(links, text="Werte der gewählten Spalte:")
-        self._werte_label.pack(anchor="w")
-        w_frame = ttk.Frame(links)
-        w_frame.pack(fill="x")
-        self._werte_tree = ttk.Treeview(w_frame, columns=("w", "n", "b"),
-                                        show="headings", height=5)
-        self._werte_tree.heading("w", text="Wert")
-        self._werte_tree.heading("n", text="Anzahl")
-        self._werte_tree.heading("b", text="Bedeutung")
-        self._werte_tree.column("w", width=120)
-        self._werte_tree.column("n", width=55, anchor="center")
-        self._werte_tree.column("b", width=150)
-        wscroll = ttk.Scrollbar(w_frame, orient="vertical", command=self._werte_tree.yview)
-        self._werte_tree.configure(yscrollcommand=wscroll.set)
-        self._werte_tree.pack(side="left", fill="x")
-        wscroll.pack(side="left", fill="y")
+        # 2) Werte der gewählten Spalte -------------------------------------
+        self._abschnitt(frame, "Werte der gewählten Spalte")
+        self._werte_label = wrap_label(ttk.Label(frame, style="Muted.TLabel"))
+        self._werte_label.pack(fill="x")
+        self._werte_tree = tabelle(frame, (("w", "Wert", 160), ("n", "Anzahl", 70),
+                                           ("b", "Bedeutung", 180)), 4)
+        wbtns = ttk.Frame(frame)
+        wbtns.pack(fill="x", pady=SPACE["s"])
+        for text, modus in (("Als gesetzt", "gesetzt"), ("Als nicht gesetzt", "nicht"),
+                            ("Standard", "standard")):
+            ttk.Button(wbtns, text=text,
+                       command=lambda m=modus: self._werte_markieren(m)).pack(
+                side="left", padx=(0, SPACE["s"]))
+        wrap_label(ttk.Label(
+            frame, style="Muted.TLabel",
+            text="Mehrfachauswahl möglich. „Standard“ = nicht gelistet: dann gelten "
+                 "1/wahr/x/ja … als gesetzt.")).pack(fill="x")
 
-        wbtns = ttk.Frame(links)
-        wbtns.pack(fill="x", pady=2)
-        ttk.Button(wbtns, text="als gesetzt",
-                   command=lambda: self._werte_markieren("gesetzt")).pack(side="left")
-        ttk.Button(wbtns, text="als nicht gesetzt",
-                   command=lambda: self._werte_markieren("nicht")).pack(side="left", padx=4)
-        ttk.Button(wbtns, text="Standard",
-                   command=lambda: self._werte_markieren("standard")).pack(side="left")
-        ttk.Label(links, text="Mehrfachauswahl möglich. „Standard“ = nicht gelistet: "
-                              "dann gelten 1/wahr/x/ja … als gesetzt.",
-                  wraplength=330).pack(anchor="w", pady=(2, 0))
-
-        # ---- rechts: Excel-Live-Vorschau ----
-        rechts = ttk.Frame(body)
-        rechts.pack(side="left", fill="both", expand=True, padx=(14, 0))
-        kopfzeile = ttk.Frame(rechts)
-        kopfzeile.pack(fill="x")
-        ui = resolve_ui(self.settings)
-        groesse = int(ui.get("font_size", 10))
-        ttk.Label(kopfzeile, text="Excel-Live-Vorschau",
-                  font=(str(ui.get("font_family", "Segoe UI")), groesse + 1, "bold")
-                  ).pack(side="left")
-        self._vorschau_info = ttk.Label(kopfzeile, text="")
-        self._vorschau_info.pack(side="right")
-
-        toolbar = ttk.Frame(rechts)
-        toolbar.pack(fill="x", pady=(4, 4))
-        ttk.Button(toolbar, text="Datei wählen …",
-                   command=self._vorschau_datei).pack(side="left")
+        # 3) Excel-Live-Vorschau --------------------------------------------
+        self._abschnitt(frame, "Excel-Live-Vorschau")
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill="x", pady=(0, SPACE["s"]))
+        ttk.Button(toolbar, text="Datei wählen …", command=self._vorschau_datei).pack(side="left")
         ttk.Button(toolbar, text="Aktualisieren",
-                   command=self._vorschau_aktualisieren).pack(side="left", padx=4)
-        ttk.Label(toolbar, text="Blatt:").pack(side="left", padx=(10, 2))
+                   command=self._vorschau_laden).pack(side="left", padx=SPACE["s"])
+        ttk.Label(toolbar, text="Blatt").pack(side="left", padx=(SPACE["m"], SPACE["xs"]))
         self._blatt_var = tk.StringVar()
         self._blatt_box = ttk.Combobox(toolbar, textvariable=self._blatt_var,
-                                       state="readonly", width=16)
+                                       state="readonly", width=14)
         self._blatt_box.pack(side="left")
-        self._blatt_box.bind("<<ComboboxSelected>>",
-                             lambda e: self._vorschau_aktualisieren())
+        self._blatt_box.bind("<<ComboboxSelected>>", lambda e: self._vorschau_aktualisieren())
+        self._vorschau_info = ttk.Label(frame, style="Muted.TLabel")
+        self._vorschau_info.pack(anchor="w")
 
-        v_frame = ttk.Frame(rechts)
-        v_frame.pack(fill="both", expand=True)
-        self._vorschau_tree = ttk.Treeview(v_frame, show="headings", height=11)
-        vscroll_y = ttk.Scrollbar(v_frame, orient="vertical",
-                                  command=self._vorschau_tree.yview)
+        v_frame = ttk.Frame(frame)
+        v_frame.pack(fill="x")
+        self._vorschau_tree = ttk.Treeview(v_frame, show="headings", height=6)
+        vscroll_y = ttk.Scrollbar(v_frame, orient="vertical", command=self._vorschau_tree.yview)
         self._vorschau_tree.configure(yscrollcommand=vscroll_y.set)
-        self._vorschau_tree.pack(side="left", fill="both", expand=True)
-        vscroll_y.pack(side="left", fill="y")
-        vscroll_x = ttk.Scrollbar(rechts, orient="horizontal",
-                                  command=self._vorschau_tree.xview)
+        vscroll_y.pack(side="right", fill="y")
+        self._vorschau_tree.pack(side="left", fill="x", expand=True)
+        vscroll_x = ttk.Scrollbar(frame, orient="horizontal", command=self._vorschau_tree.xview)
         self._vorschau_tree.configure(xscrollcommand=vscroll_x.set)
         vscroll_x.pack(fill="x")
-        self._vorschau_tree.tag_configure("gesetzt", background="#E7F6EC")
-
-        self._ergebnis_label = ttk.Label(
-            rechts, wraplength=440,
-            text="Links eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat.")
-        self._ergebnis_label.pack(anchor="w", pady=(4, 0))
-
-        ttk.Label(frame, text="Tipp: Spalte und Werte über die Vorschau auswählen "
-                              "und mit „als gesetzt“/„als nicht gesetzt“ zuordnen. "
-                              "Welches Kästchen zu welcher Berechtigung gehört, legen "
-                              "Sie im Layout-Konfigurator fest: Kreuz-Element anklicken "
-                              "und oben „Berechtigung“ auswählen – die Auswahlliste "
-                              "zeigt genau die Namen dieser Tabelle.",
-                  wraplength=880).pack(anchor="w", pady=(8, 0))
+        self._ergebnis_label = wrap_label(ttk.Label(
+            frame, text="Oben eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat."))
+        self._ergebnis_label.pack(fill="x", pady=(SPACE["s"], 0))
+        wrap_label(ttk.Label(
+            frame, style="Muted.TLabel",
+            text="Welches Kästchen zu welcher Berechtigung gehört, legen Sie im "
+                 "Layout-Konfigurator fest: Kreuz-Element anklicken und „Berechtigung“ wählen.")
+        ).pack(fill="x", pady=(SPACE["s"], 0))
+        self._menu_farben()
 
         # ---- Logik ----
         source = self.settings.berechtigungen
@@ -560,7 +519,6 @@ class SettingsDialog(tk.Toplevel):
         self._berecht_refresh = refresh
         self._vorschau_blaetter = []
         self._vorschau_pfad = ""
-        self._vorschau_laden()
         refresh()
 
     # --- Berechtigungen: Datenzugriff ----------------------------------
@@ -577,12 +535,18 @@ class SettingsDialog(tk.Toplevel):
 
     def _berecht_speichern(self) -> None:
         name = self._b_var_name.get().strip()
-        if not name:
+        spalte = self._b_var_spalte.get().strip()
+        if not name or not spalte:
+            messagebox.showwarning(
+                "Berechtigungen",
+                "Bitte sowohl den Namen der Berechtigung als auch ihre Excel-Spalte angeben.",
+                parent=self,
+            )
             return
         source = self.settings.berechtigungen
         eintrag = {
             "name": name,
-            "spalte": self._b_var_spalte.get().strip(),
+            "spalte": spalte,
             "gesetzt": self._b_var_gesetzt.get().strip(),
             "nicht_gesetzt": self._b_var_nicht.get().strip(),
         }
@@ -592,6 +556,7 @@ class SettingsDialog(tk.Toplevel):
                 break
         else:
             source.append(eintrag)
+        self.settings.save()
         self._berecht_refresh()
         self._vorschau_aktualisieren()
 
@@ -600,7 +565,8 @@ class SettingsDialog(tk.Toplevel):
         for item in self.berecht_tree.selection():
             name = str(self.berecht_tree.item(item, "values")[0])
             source[:] = [b for b in source
-                         if str(b.get("name", "")).strip() != name]
+                         if str(b.get("name", "")).strip().casefold() != name.casefold()]
+        self.settings.save()
         self._berecht_refresh()
         self._vorschau_aktualisieren()
 
@@ -614,22 +580,41 @@ class SettingsDialog(tk.Toplevel):
             self._vorschau_laden()
 
     def _vorschau_laden(self, pfad: str = "") -> None:
+        """Liest die Excel-Datei im Hintergrund (Netzlaufwerk, große Blätter)."""
         from ..excel_parser import lese_vorschau
 
         pfad = pfad or str(self.settings.get("last_excel_path", "") or "")
+        self._vorschau_angefordert = True
+        self._vorschau_auftrag += 1
+        auftrag = self._vorschau_auftrag
         self._vorschau_blaetter = []
         self._vorschau_pfad = ""
-        if pfad and Path(pfad).is_file():
-            try:
-                self._vorschau_blaetter = lese_vorschau(pfad)
-                self._vorschau_pfad = pfad
-            except Exception:
-                self._vorschau_blaetter = []
-        namen = [b[0] for b in self._vorschau_blaetter]
-        self._blatt_box.configure(values=namen)
-        if namen:
-            self._blatt_var.set(namen[0])
+        self._blatt_box.configure(values=[])
+        self._blatt_var.set("")
         self._vorschau_aktualisieren()
+        if not pfad:
+            return
+        self._vorschau_laedt = True
+        self._vorschau_info.configure(text="Excel-Datei wird geladen …")
+
+        def lesen():
+            return lese_vorschau(pfad)
+
+        def fertig(blaetter, fehler) -> None:
+            if auftrag != self._vorschau_auftrag:
+                return   # inzwischen wurde eine andere Datei gewählt
+            self._vorschau_laedt = False
+            if fehler is None:
+                self._vorschau_blaetter, self._vorschau_pfad = blaetter, pfad
+                namen = [b[0] for b in blaetter]
+                self._blatt_box.configure(values=namen)
+                self._blatt_var.set(namen[0] if namen else "")
+            self._vorschau_aktualisieren()
+            if fehler is not None:
+                self._vorschau_info.configure(text="Excel-Datei nicht lesbar")
+                self._ergebnis_label.configure(text=_lesefehler(fehler))
+
+        run_in_background(self, lesen, fertig)
 
     def _vorschau_daten(self) -> tuple[list[str], list[list[str]]]:
         for name, kopf, zeilen in self._vorschau_blaetter:
@@ -653,10 +638,10 @@ class SettingsDialog(tk.Toplevel):
         tree.configure(columns=("res",) + tuple(f"c{i}" for i in range(len(kopf))))
         kurz = (name[:18] + "…") if len(name) > 18 else name
         tree.heading("res", text=("✓ " + kurz) if kurz else "✓")
-        tree.column("res", width=52, anchor="center", stretch=False)
+        tree.column("res", width=70, anchor="center", stretch=False)
         for i, k in enumerate(kopf):
             tree.heading(f"c{i}", text=k or f"Spalte{i + 1}")
-            tree.column(f"c{i}", width=115)
+            tree.column(f"c{i}", width=100, minwidth=60, stretch=False)
 
         idx = spalte_index(kopf, spalte) if spalte else None
         if self._vorschau_pfad:
@@ -682,10 +667,10 @@ class SettingsDialog(tk.Toplevel):
                      f"Personen gesetzt.")
         else:
             self._ergebnis_label.configure(
-                text="Links eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat.")
+                text="Oben eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat.")
 
         # Spaltenauswahl an die Vorschau anpassen
-        angebot = sorted({str(k) for k in kopf if k} | {str(c) for c in self._excel_spalten() if c})
+        angebot = sorted({str(k) for _n, spalten, _z in self._vorschau_blaetter for k in spalten if k})
         self._berecht_spalten_box.configure(values=angebot)
         self._werte_fuellen()
 
@@ -698,12 +683,12 @@ class SettingsDialog(tk.Toplevel):
         tree.delete(*tree.get_children())
         eintrag = self._berecht_auswahl()
         if eintrag is None:
-            self._werte_label.configure(text="Werte der gewählten Spalte:")
+            self._werte_label.configure(text="Zuerst oben eine Zuordnung auswählen.")
             return
         spalte = str(eintrag.get("spalte", "") or "").strip()
         kopf, zeilen = self._vorschau_daten()
         idx = spalte_index(kopf, spalte) if spalte else None
-        self._werte_label.configure(text=f"Werte der Spalte „{spalte or '–'}“:")
+        self._werte_label.configure(text=f"Spalte „{spalte or '–'}“")
         if idx is None:
             return
         gesetzt_liste = {w.strip().casefold()
@@ -744,6 +729,7 @@ class SettingsDialog(tk.Toplevel):
                 nicht.append(wert)
         eintrag["gesetzt"] = ", ".join(gesetzt)
         eintrag["nicht_gesetzt"] = ", ".join(nicht)
+        self.settings.save()
         self._b_var_gesetzt.set(eintrag["gesetzt"])
         self._b_var_nicht.set(eintrag["nicht_gesetzt"])
         self._berecht_refresh()
@@ -758,74 +744,58 @@ class SettingsDialog(tk.Toplevel):
         out = self.settings.output
         self.out_vars: dict[str, tk.StringVar] = {}
         self.out_checks: dict[str, tk.BooleanVar] = {}
+        self._abschnitt(frame, "Dateien")
+        grid = self._formular(frame)
 
-        def entry_row(label: str, key: str, width: int = 12) -> None:
-            row = ttk.Frame(frame)
-            row.pack(fill="x", pady=2)
-            ttk.Label(row, text=label, width=30).pack(side="left")
+        def entry_row(label: str, key: str, width: int = 8) -> None:
             var = tk.StringVar(value=str(out.get(key, "")))
             self.out_vars[key] = var
-            ttk.Entry(row, textvariable=var, width=width).pack(side="left")
+            self._zeile(grid, label, ttk.Entry(grid, textvariable=var, width=width))
 
         def check_row(label: str, key: str) -> None:
-            row = ttk.Frame(frame)
-            row.pack(fill="x", pady=2)
-            ttk.Label(row, text=label, width=30).pack(side="left")
             var = tk.BooleanVar(value=bool(out.get(key, False)))
             self.out_checks[key] = var
-            ttk.Checkbutton(row, text="aktiv", variable=var).pack(side="left")
+            self._zeile(grid, label, ttk.Checkbutton(grid, text="aktiv", variable=var))
 
-        entry_row("Dateiname Vorderseite:", "front_filename", 22)
-        entry_row("Dateiname Rückseite:", "back_filename", 22)
-        entry_row("Dateiname kombiniertes PDF:", "combined_filename", 22)
-        entry_row("Dateiname Status-CSV:", "status_filename", 22)
+        entry_row("Vorderseite", "front_filename", 24)
+        entry_row("Rückseite", "back_filename", 24)
+        entry_row("Kombiniertes PDF", "combined_filename", 24)
+        entry_row("Status-CSV", "status_filename", 24)
+        check_row("Kombiniertes PDF erzeugen", "combined_pdf")
+        check_row("Status-CSV schreiben", "auto_status_csv")
+        check_row("Einzeldateien pro Person", "single_files")
+        self.single_format_var = tk.StringVar(value=str(out.get("single_format", "pdf")))
+        self._zeile(grid, "Format Einzeldateien", ttk.Combobox(
+            grid, textvariable=self.single_format_var, state="readonly", width=8,
+            values=("pdf", "png")))
+        self.target_dir_var = tk.StringVar(value=str(out.get("target_dir", "")))
+        self._zeile(grid, "Zielordner (leer = Hauptfenster)",
+                    ttk.Entry(grid, textvariable=self.target_dir_var, width=12),
+                    ttk.Button(grid, text="Wählen …", command=self._browse_target), expand=True)
 
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text="Seitenformat:", width=30).pack(side="left")
+        self._abschnitt(frame, "Seite und Druck")
+        grid = self._formular(frame)
         self.page_format_var = tk.StringVar(value=str(out.get("page_format", "A4")))
-        ttk.Combobox(row, textvariable=self.page_format_var, state="readonly", width=10,
-                     values=("A4", "A5", "A6", "card", "custom")).pack(side="left")
-        ttk.Label(row, text="  eigenes Format W x H (mm):").pack(side="left")
+        self._zeile(grid, "Seitenformat", ttk.Combobox(
+            grid, textvariable=self.page_format_var, state="readonly", width=8,
+            values=("A4", "A5", "A6", "card", "custom")))
         custom = out.get("page_custom_mm", [210.0, 297.0])
         self.page_w_var = tk.StringVar(value=str(custom[0]))
         self.page_h_var = tk.StringVar(value=str(custom[1]))
-        ttk.Entry(row, textvariable=self.page_w_var, width=7).pack(side="left", padx=2)
-        ttk.Label(row, text="x").pack(side="left")
-        ttk.Entry(row, textvariable=self.page_h_var, width=7).pack(side="left", padx=2)
-
-        entry_row("Karten pro Reihe (0 = automatisch):", "cards_per_row", 6)
-        entry_row("Karten pro Zeile (0 = automatisch):", "cards_per_col", 6)
-        entry_row("Rand (mm):", "margin_mm", 6)
-        entry_row("Abstand (mm):", "gap_mm", 6)
-        entry_row("Auflösung (dpi):", "dpi", 6)
-        check_row("Schnittmarken:", "crop_marks")
-        entry_row("Länge Schnittmarken (mm):", "crop_marks_len_mm", 6)
-
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text="Rückseite für Duplexdruck:", width=30).pack(side="left")
+        self._zeile(grid, "Eigenes Format B × H (mm)",
+                    ttk.Entry(grid, textvariable=self.page_w_var, width=7),
+                    ttk.Entry(grid, textvariable=self.page_h_var, width=7))
+        entry_row("Karten pro Reihe (0 = auto)", "cards_per_row", 6)
+        entry_row("Karten pro Spalte (0 = auto)", "cards_per_col", 6)
+        entry_row("Rand (mm)", "margin_mm", 6)
+        entry_row("Abstand (mm)", "gap_mm", 6)
+        entry_row("Auflösung (dpi)", "dpi", 6)
+        check_row("Schnittmarken", "crop_marks")
+        entry_row("Länge Schnittmarken (mm)", "crop_marks_len_mm", 6)
         self.mirror_var = tk.StringVar(value=str(out.get("mirror_back", "none")))
-        ttk.Combobox(row, textvariable=self.mirror_var, state="readonly", width=16,
-                     values=("none", "long_edge", "short_edge")).pack(side="left")
-
-        check_row("Einzeldateien pro Person:", "single_files")
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text="Format Einzeldateien:", width=30).pack(side="left")
-        self.single_format_var = tk.StringVar(value=str(out.get("single_format", "pdf")))
-        ttk.Combobox(row, textvariable=self.single_format_var, state="readonly", width=8,
-                     values=("pdf", "png")).pack(side="left")
-        check_row("Kombiniertes PDF (vorne/hinten):", "combined_pdf")
-        check_row("Status-CSV automatisch schreiben:", "auto_status_csv")
-
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text="Zielordner (leer = Hauptfenster):", width=30).pack(side="left")
-        self.target_dir_var = tk.StringVar(value=str(out.get("target_dir", "")))
-        ttk.Entry(row, textvariable=self.target_dir_var).pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="…", width=3,
-                   command=self._browse_target).pack(side="left", padx=2)
+        self._zeile(grid, "Rückseite für Duplexdruck", ttk.Combobox(
+            grid, textvariable=self.mirror_var, state="readonly", width=12,
+            values=("none", "long_edge", "short_edge")))
 
     def _browse_target(self) -> None:
         path = filedialog.askdirectory(parent=self, title="Zielordner wählen")
@@ -838,17 +808,18 @@ class SettingsDialog(tk.Toplevel):
             "Log", "Log",
             "Detailgrad der Protokolldatei. Sie liegt im Datenverzeichnis "
             "(data/logs) neben der Anwendung und rotiert automatisch.")
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Logstufe:", width=18).pack(side="left")
+        grid = self._formular(frame)
         self.log_level_var = tk.StringVar(value=str(self.settings.get("log_level", "INFO")))
-        ttk.Combobox(row, textvariable=self.log_level_var, state="readonly", width=12,
-                     values=("DEBUG", "INFO", "WARNING", "ERROR")).pack(side="left")
+        self._zeile(grid, "Logstufe", ttk.Combobox(
+            grid, textvariable=self.log_level_var, state="readonly", width=12,
+            values=("DEBUG", "INFO", "WARNING", "ERROR")))
 
     # --- Übernehmen / Zurücksetzen --------------------------------------
     def _apply(self) -> None:
         s = self.settings
-        s.data["ui"] = self._collect_ui()
+        s.data["berechtigungen"] = [dict(eintrag) for eintrag in s.berechtigungen]
+        if not system_high_contrast_ui():   # Systemfarben nicht dauerhaft übernehmen
+            s.data["ui"] = self._collect_ui()
         s.data["sort_order"] = self.sort_var.get()
         try:
             s.data["matching_threshold"] = float(self.threshold_var.get().replace(",", "."))
@@ -903,14 +874,22 @@ class SettingsDialog(tk.Toplevel):
             self.settings.reset_to_defaults()
             if self._theme_cb:
                 self._theme_cb()
-            self.close()
+            self.destroy()   # NICHT close(): das schriebe die alten Werte zurück
 
     def close(self) -> None:
         try:
             self._apply()
-        except Exception:
-            pass
+            if not self.settings.save():
+                raise OSError("Die Datei settings.json ist nicht beschreibbar.")
+        except Exception as exc:
+            get_logger().error("Einstellungen nicht gespeichert: %s\n%s",
+                               exc, traceback.format_exc())
+            messagebox.showerror(
+                "Einstellungen", f"Die Einstellungen konnten nicht gespeichert werden:\n{exc}",
+                parent=self)
         self.destroy()
+        if self._theme_cb:
+            self._theme_cb()
 
 
 class SelfTestDialog(tk.Toplevel):
@@ -918,11 +897,8 @@ class SelfTestDialog(tk.Toplevel):
 
     def __init__(self, master, autorun: bool = True):
         super().__init__(master)
+        self.withdraw()
         self.title("Self-Test")
-        from .dpi import fit_window
-
-        fit_window(self, 720, 520)
-        self.minsize(560, 360)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
         bar = ttk.Frame(self)
@@ -941,6 +917,7 @@ class SelfTestDialog(tk.Toplevel):
         scroll.pack(side="right", fill="y", pady=(0, 8))
 
         self._report_text = ""
+        show_window(self, master, 720, 520, 520, 320)
         if autorun:
             self.run()
 
@@ -950,17 +927,17 @@ class SelfTestDialog(tk.Toplevel):
         self.text.delete("1.0", "end")
         self.text.insert("end", "Self-Test läuft, bitte warten …\n")
 
-        def work() -> None:
-            try:
-                from ..selftest import run_selftest
+        def work() -> str:
+            from ..selftest import run_selftest
 
-                report = run_selftest()
-                text = report.to_text()
-            except Exception:
-                text = "Self-Test abgebrochen:\n" + traceback.format_exc()
-            self.after(0, lambda: self._done(text))
+            return run_selftest().to_text()
 
-        threading.Thread(target=work, daemon=True).start()
+        def fertig(text, fehler) -> None:
+            if fehler is not None:
+                text = "Self-Test abgebrochen:\n" + "".join(traceback.format_exception(fehler))
+            self._done(text)
+
+        run_in_background(self, work, fertig)
 
     def _done(self, text: str) -> None:
         self._report_text = text

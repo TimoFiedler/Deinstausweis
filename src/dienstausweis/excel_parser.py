@@ -103,11 +103,10 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
       1/wahr/x/ja …),
     - ist die Spalte leer/fehlend, gilt die Berechtigung als nicht gesetzt.
 
-    Gesetzte Berechtigungen landen unter ihrem Namen in ``person.flex_items``
-    (der Liste, die die Kreuz-Elemente per Feld 'flex_items' auswerten).
-    Zusätzlich wird ``extras[<name>`` auf '1'/'0' gesetzt, sofern der Name
-    nicht selbst eine vorhandene Spalte ist – damit funktioniert auch die
-    direkte Bindung ``extras.<Name>``.
+    Das Ergebnis wird eindeutig als boolescher Wert in
+    ``person.berechtigungen`` abgelegt. Für bestehende Layouts bleiben gesetzte
+    Berechtigungen zusätzlich in ``flex_items`` und unter ``extras.<Name>`` als
+    ``1``/``0`` verfügbar.
     """
     for eintrag in mapping or []:
         name = str(eintrag.get("name", "") or "").strip()
@@ -116,7 +115,19 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
             continue
         wert = _suche_extras(person.extras, spalte)
         ist_gesetzt = wert_ist_gesetzt(wert, eintrag)
-        if ist_gesetzt and name not in person.flex_items:
+
+        for existing_name in list(person.berechtigungen):
+            if str(existing_name).strip().casefold() == name.casefold():
+                del person.berechtigungen[existing_name]
+        person.berechtigungen[name] = ist_gesetzt
+
+        # Kompatibilität mit Layouts, die Berechtigungen bisher über eine
+        # Listenmitgliedschaft oder eine gleichnamige Extras-Spalte auswerten.
+        person.flex_items[:] = [
+            item for item in person.flex_items
+            if str(item).strip().casefold() != name.casefold()
+        ]
+        if ist_gesetzt:
             person.flex_items.append(name)
         if name not in person.extras:
             person.extras[name] = "1" if ist_gesetzt else "0"
@@ -153,6 +164,37 @@ def spaltenwerte(zeilen, idx: int) -> list[tuple[str, int]]:
     return sorted(zaehler.items(), key=lambda kv: (-kv[1], kv[0].casefold()))
 
 
+# Excel meldet auch nur *formatierte* Zellen als benutzt – eine einzige davon am
+# Blattende bedeutet Millionen leerer Zeilen mit 16.384 Spalten. Deshalb wird
+# begrenzt und gestreamt gelesen.
+MAX_SPALTEN = 512
+MAX_LEERZEILEN = 5000
+
+
+def _zeilen_mit_inhalt(ws):
+    """Liefert nur Zeilen mit Inhalt, leere Spalten am Ende abgeschnitten."""
+    breite = min(ws.max_column or MAX_SPALTEN, MAX_SPALTEN)
+    leer = 0
+    for row in ws.iter_rows(values_only=True, max_col=breite):
+        ende = len(row)
+        while ende and (row[ende - 1] is None or not _cell_str(row[ende - 1])):
+            ende -= 1
+        if not ende:
+            leer += 1
+            if leer >= MAX_LEERZEILEN:
+                return
+            continue
+        leer = 0
+        yield tuple(row[:ende])
+
+
+def _lies_blatt(ws) -> list[tuple]:
+    """Alle Zeilen mit Inhalt, auf die tatsächlich belegte Breite aufgefüllt."""
+    rows = list(_zeilen_mit_inhalt(ws))
+    breite = max(map(len, rows), default=0)
+    return [row + (None,) * (breite - len(row)) for row in rows]
+
+
 def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
     """Excel-Datei für die Live-Vorschau: [(Blattname, Kopf, Zeilen), …].
 
@@ -173,8 +215,7 @@ def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
     blaetter: list[tuple[str, list[str], list[list[str]]]] = []
     try:
         for ws in wb.worksheets:
-            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
-            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            rows = _lies_blatt(ws)
             if not rows:
                 continue
             header_idx, best = 0, 0
@@ -258,6 +299,47 @@ def _match_columns(headers: list[str], synonyms: dict[str, list[str]]) -> dict[s
     return mapping
 
 
+def workbook_headers(
+    path: str | Path,
+    synonyms: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """Liefert die Spaltenköpfe der erkannten Kopfzeile aller Arbeitsblätter."""
+    path = Path(path)
+    if not path.is_file():
+        return []
+    synonyms = synonyms or {
+        "nachname": ["nachname", "name", "familienname"],
+        "vorname": ["vorname", "firstname"],
+        "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung", "einsatzort"],
+        "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
+    }
+
+    wb = load_workbook(str(path), data_only=True, read_only=True)
+    headers: list[str] = []
+    seen: set[str] = set()
+    try:
+        for ws in wb.worksheets:
+            candidates: list[tuple[int, list[str]]] = []
+            for row in _zeilen_mit_inhalt(ws):
+                values = [_cell_str(cell) for cell in row]
+                candidates.append((len(_match_columns(values, synonyms)), values))
+                if len(candidates) == 5:
+                    break
+            if not candidates:
+                continue
+            hits, header = max(candidates, key=lambda item: item[0])
+            if hits == 0:
+                header = candidates[0][1]
+            for value in header:
+                key = value.strip().casefold()
+                if key and key not in seen:
+                    headers.append(value.strip())
+                    seen.add(key)
+    finally:
+        wb.close()
+    return headers
+
+
 def _detect_format(rows: list[tuple], person_cols: set[int]) -> tuple[str, str]:
     """Erkennt 'flex' oder 'laenderbahn' anhand der Datenzellen."""
     boolish = 0
@@ -310,8 +392,7 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
             if getattr(ws, "sheet_state", "visible") != "visible":
                 sheet_warnings.append(
                     f"Blatt '{ws.title}' ist ausgeblendet – wird trotzdem verwendet.")
-            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
-            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            rows = _lies_blatt(ws)
             if not rows:
                 continue
 
@@ -338,6 +419,14 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 )
                 person_cols_map = {"nachname": 0, "vorname": 1, "zugehoerigkeit": 2}
             person_cols = set(person_cols_map.values())
+
+            for eintrag in zuordnung:
+                name = str(eintrag.get("name", "") or "").strip()
+                spalte = str(eintrag.get("spalte", "") or "").strip()
+                if name and spalte and spalte_index(headers, spalte) is None:
+                    warnings.append(
+                        f"Blatt '{ws.title}': Berechtigung '{name}' – Spalte '{spalte}' fehlt, "
+                        "die Kreuze bleiben leer. Einstellungen → Berechtigungen prüfen.")
 
             sheet_format, fmt_msg = _detect_format(data_rows, person_cols)
             if fmt_msg:
@@ -367,11 +456,15 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 )
 
                 for idx, value in enumerate(row):
-                    if idx in person_cols or idx >= len(headers):
+                    if idx >= len(headers):
                         continue
                     header = headers[idx] or f"Spalte{idx + 1}"
                     cell = _cell_str(value)
-                    if not cell:
+                    if cell:
+                        # Berechtigungen dürfen auch aus einem der als
+                        # Personenfelder erkannten Excel-Felder stammen.
+                        person.extras[header] = cell
+                    if idx in person_cols or not cell:
                         continue
                     if sheet_format == "flex":
                         if _is_truthy(value):
@@ -387,8 +480,6 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                             # Abkürzungs-Auflösung entfällt (entfernt): ohne
                             # Zuordnung ist der Klartext die Abkürzung selbst.
                             person.kuerzel_klartext.append(token)
-                    # Zusatzspalten immer merken (für benutzerdefinierte Felder)
-                    person.extras[header] = cell
 
                 # Berechtigungs-Zuordnungstabelle (Einstellungen) anwenden
                 if zuordnung:

@@ -52,8 +52,10 @@ class TestFenstergemerke:
         from dienstausweis.gui.dpi import format_geometry, parse_geometry
 
         wert = format_geometry(800, 600, -10, -30)
-        assert wert == "800x600-10-30"
+        # "+-10": absolute Position; "-10" wäre für Tk "vom rechten Rand"
+        assert wert == "800x600+-10+-30"
         assert parse_geometry(wert) == (800, 600, -10, -30)
+        assert parse_geometry("800x600-10-30") == (800, 600, -10, -30)  # Altbestand
 
     def test_ungueltige_werte(self):
         from dienstausweis.gui.dpi import parse_geometry

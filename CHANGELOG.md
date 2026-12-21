@@ -3,6 +3,54 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unreleased]
+
+## [1.10.1] – 2026-12-21
+
+### Behoben
+- **Layout-Eigenschaften scrollbar**: Das rechte Eigenschaftenpanel lässt sich
+  per Mausrad und Scrollleiste bedienen.
+- **Berechtigungen zuverlässig übernehmen und speichern**: Änderungen an
+  Berechtigungszuordnungen werden sofort gespeichert; aktuelle
+  Layout-Eigenschaften werden vor dem Profilspeichern nochmals übernommen.
+  Die Berechtigungswerte werden explizit pro Person gespeichert und bleiben
+  zusätzlich für ältere Layouts kompatibel.
+
+## [Unveröffentlicht]
+
+### Behoben
+- **Einstellungen frieren ein oder stürzen ab**: Excel-Dateien mit nur formatierten,
+  leeren Zellen (z. B. bis XFD1048576) blockierten den Dialog minutenlang. Excel wird
+  jetzt begrenzt gelesen, die Vorschau erst bei Bedarf und im Hintergrund geladen
+  (mit Lade- und Fehlerzustand). Beschädigte `settings.json`-Werte fallen auf den
+  Standard zurück statt den Dialog abzubrechen.
+- „Auf Standard zurücksetzen“ schrieb die alten Werte beim Schließen wieder zurück.
+- Unerwartete Fehler in der Oberfläche werden angezeigt und protokolliert; der
+  GUI-Smoke schlägt bei ihnen fehl.
+- **Fenster**: Dialoge öffnen modal, nur einmal, mittig und im Vordergrund; gespeicherte
+  Fensterpositionen außerhalb des Bildschirms (z. B. getrennter Monitor, minimiert)
+  werden verworfen; negative Positionen werden richtig gespeichert.
+- Konfigurator: Layout-Wechsel und Rückgängig übernahmen Foto-Werte des vorherigen
+  Zustands; ein dupliziertes Layout erhielt keine ID (falsches Layout aktiv); ein
+  dupliziertes Element verlor beim Speichern seinen Versatz; Werte wurden beim
+  Speichern gerundet (53,98 → 54,0); das Hauptfenster aktualisierte seine Layout-Liste nicht.
+- Mausrad scrollt nur das Element unter dem Zeiger (nicht mehr das Hauptfenster).
+- **Zugriffsrechte**: Ausgabeordner und gesperrte Zieldateien (PDF noch geöffnet)
+  werden vor dem Lauf geprüft; Zugriffsfehler erscheinen als verständliche Meldung.
+- Fehlt die einer Berechtigung zugeordnete Excel-Spalte oder verweist ein Kreuz auf eine
+  nicht mehr vorhandene Berechtigung, erscheint eine Warnung statt leerer Kreuze.
+- CI-Prüfungen laufen mit minimalen Rechten (`contents: read`).
+
+### Geändert
+- **Kompakteres Layout** mit zentralen Abstands-Tokens (`theme.SPACE`/`PAD`); der
+  Konfigurator passt bei 1240 px Breite vollständig ins Fenster (vorher 1931 px nötig).
+- Konfigurator: Karteneinstellungen auf eigenem Reiter, nur zum Elementtyp passende
+  Eigenschaften, Verwalten-Menü für Layouts, „Element hinzufügen“ als Menü.
+- Einstellungen: scrollbare Seiten, untere Leiste immer sichtbar, Berechtigungen
+  untereinander statt nebeneinander.
+- Hauptfenster: ein Titel, ein Status, Profilaktionen im Menü „Profil verwalten“,
+  Abbrechen nur während eines Laufs sichtbar.
+
 ## [1.10.0] – 2026-12-21
 
 ### Neu

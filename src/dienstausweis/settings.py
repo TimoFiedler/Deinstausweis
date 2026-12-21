@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -66,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "matching_threshold": 0.62,      # Mindest-Score für Dateiname -> Person
     "sort_order": "name",            # name | dateiname | excel
     "window_geometry": "",           # zuletzt gewählte Fenstergröße/-position
+    "window_zoomed": False,          # Hauptfenster war maximiert
     "crop_overrides": {},            # manuelle Zuschnittkorrekturen: Dateiname -> {offset_x, offset_y, zoom}
     "column_synonyms": DEFAULT_COLUMN_SYNONYMS,
     # Zuordnungstabelle Berechtigungen: pro Berechtigung festlegen, aus
@@ -106,6 +109,54 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return result
 
 
+_FARBE_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+
+
+def _bereinigt(standard: Any, wert: Any) -> Any:
+    """Gibt ``wert`` zurück, wenn er zum Typ von ``standard`` passt, sonst den Standard.
+
+    Von Hand bearbeitete oder beschädigte settings.json dürfen weder den Start
+    noch den Einstellungsdialog abbrechen. Unbekannte Schlüssel bleiben erhalten.
+    """
+    if isinstance(standard, dict):
+        if not isinstance(wert, dict):
+            return copy.deepcopy(standard)
+        return {k: _bereinigt(standard[k], v) if k in standard else v for k, v in wert.items()}
+    if isinstance(standard, bool):
+        return bool(wert) if wert in (True, False) else standard
+    if isinstance(standard, (int, float)):
+        try:
+            zahl = float(str(wert).replace(",", "."))
+            return int(zahl) if isinstance(standard, int) else zahl
+        except (ValueError, OverflowError):
+            return standard
+    if isinstance(standard, str):
+        if not isinstance(wert, str) or (standard.startswith("#") and not _FARBE_RE.fullmatch(wert)):
+            return standard
+        return wert
+    if isinstance(standard, list):
+        return wert if isinstance(wert, list) else copy.deepcopy(standard)
+    return wert
+
+
+def _bereinige_einstellungen(data: dict) -> dict:
+    data = _bereinigt(DEFAULTS, data)
+    masse = data["output"].get("page_custom_mm")
+    try:
+        data["output"]["page_custom_mm"] = [float(masse[0]), float(masse[1])]
+    except (TypeError, ValueError, IndexError, KeyError):
+        data["output"]["page_custom_mm"] = list(DEFAULT_OUTPUT["page_custom_mm"])
+    data["berechtigungen"] = [e for e in data["berechtigungen"] if isinstance(e, dict)]
+    for key, synonyme in list(data["column_synonyms"].items()):
+        if not isinstance(synonyme, list):
+            data["column_synonyms"][key] = list(DEFAULT_COLUMN_SYNONYMS.get(key, []))
+    data["ui"]["font_size"] = max(7, min(24, data["ui"]["font_size"]))
+    for key in ("title", "accent_text"):   # nicht in DEFAULTS, aber Farbwerte
+        if key in data["ui"] and not _FARBE_RE.fullmatch(str(data["ui"][key])):
+            del data["ui"][key]
+    return data
+
+
 class AppSettings:
     """Einstellungen mit automatischem Speichern (debounced, thread-sicher)."""
 
@@ -119,14 +170,17 @@ class AppSettings:
     def load(self) -> None:
         try:
             raw = json.loads(Path(self.path).read_text(encoding="utf-8"))
-            self.data = _deep_merge(DEFAULTS, raw)
-        except (OSError, json.JSONDecodeError, TypeError):
+            if not isinstance(raw, dict):
+                raise TypeError("settings.json enthält kein Objekt")
+            self.data = _bereinige_einstellungen(_deep_merge(DEFAULTS, raw))
+        except (OSError, ValueError, TypeError):
             self.data = copy.deepcopy(DEFAULTS)
         # Entfernte Optionen aus alten Dateien werden ignoriert (Kompatibilität)
         for veraltet in ("flex_labels", "abbr_labels", "resolve_abbreviations"):
             self.data.pop(veraltet, None)
 
-    def save(self) -> None:
+    def save(self) -> bool:
+        """Speichert die Einstellungen; ``False``, wenn das nicht möglich war."""
         with self._lock:
             try:
                 Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -136,8 +190,11 @@ class AppSettings:
                     encoding="utf-8",
                 )
                 tmp.replace(self.path)
-            except OSError:
-                pass  # ohne Schreibrechte trotzdem lauffähig bleiben
+                return True
+            except OSError as exc:   # ohne Schreibrechte trotzdem lauffähig bleiben
+                logging.getLogger("dienstausweis").warning(
+                    "Einstellungen konnten nicht gespeichert werden: %s", exc)
+                return False
 
     def reset_to_defaults(self) -> None:
         self.data = copy.deepcopy(DEFAULTS)

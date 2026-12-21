@@ -226,33 +226,61 @@ def _is_wahrwert(value: str) -> bool:
 LISTEN_FELDER = ("flex_items", "kuerzel", "kuerzel_klartext")
 
 
-def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
-    """Ist das Kreuz/Kästchen gesetzt?
+def _berechtigungswert(person: Person, name: str) -> bool | None:
+    """Liest einen expliziten Wert; ``None`` bedeutet, dass es keinen Eintrag gibt."""
+    gesucht = norm_key(name)
+    if not gesucht:
+        return None
+    for key, value in person.berechtigungen.items():
+        if norm_key(key) == gesucht:
+            if isinstance(value, bool):
+                return value
+            return _is_wahrwert(str(value))
+    return None
 
-    Binding über ``element.field``:
-    - leer: statisch – gesetzt, wenn ``extra['checked']`` wahr ist
-    - Listenfeld (flex_items/kuerzel/kuerzel_klartext): gesetzt, wenn
-      ``extra['schluessel']`` (Ersatz: ``text``) in der Liste steht –
-      Ersatz: gleichnamige Extras-Spalte (z. B. 0/1-Spalte)
-    - sonst (z. B. ``extras.<Spaltenname>``): gesetzt, wenn der Wert
-      wahrhaftig ist (1/wahr/x/ja …)
+
+def _enthaelt(items, name: str) -> bool:
+    gesucht = norm_key(name)
+    return bool(gesucht) and any(norm_key(item) == gesucht for item in items or [])
+
+
+def _permission_fallback(person: Person, name: str) -> bool:
+    """Kompatibilität für ältere Layouts ohne expliziten Berechtigungswert."""
+    return (
+        any(_enthaelt(getattr(person, feld, []), name) for feld in LISTEN_FELDER)
+        or _is_wahrwert(_suche_extras(person.extras, name))
+    )
+
+
+def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
+    """Prüft den expliziten Berechtigungswert mit Legacy-Fallback.
+
+    Neue Layouts können ``berechtigungen.<Name>`` verwenden. Die bisherige
+    Konfiguration über eine Auswahlliste (``flex_items`` plus ``schluessel``)
+    und ältere direkte Excel-/Listenfeld-Bindungen bleiben lesbar.
     """
-    feld = (element.field or "").strip()
+    feld = str(element.field or "").strip()
     if not feld:
         return _is_wahrwert(str(element.extra.get("checked", "")))
     if person is None:
         return False
+
     schluessel = str(element.extra.get("schluessel", "")).strip() or element.text.strip()
     if feld in LISTEN_FELDER:
         if not schluessel:
             return False
+        wert = _berechtigungswert(person, schluessel)
+        if wert is not None:
+            return wert
         items = getattr(person, feld, []) or []
-        ziel = norm_key(schluessel)
-        for s in items:
-            t = str(s).strip()
-            if t.casefold() == schluessel.casefold() or (ziel and norm_key(t) == ziel):
-                return True
-        return _is_wahrwert(_suche_extras(person.extras, schluessel))
+        return _enthaelt(items, schluessel) or _is_wahrwert(
+            _suche_extras(person.extras, schluessel))
+
+    if feld.startswith("berechtigungen."):
+        name = feld.split(".", 1)[1].strip()
+        wert = _berechtigungswert(person, name)
+        return wert if wert is not None else _permission_fallback(person, name)
+
     return _is_wahrwert(person.field_value(feld))
 
 
@@ -290,8 +318,16 @@ def schluessel_vorschlag(
             if norm_key(n) == ziel:
                 return n
         return best_text
-    belegt = {norm_key(str(e.extra.get("schluessel", ""))) for e in elemente
-              if e.type == "kreuz" and str(e.extra.get("schluessel", "")).strip()}
+    belegt: set[str] = set()
+    for existing in elemente:
+        if existing.type != "kreuz":
+            continue
+        key = str(existing.extra.get("schluessel", "")).strip()
+        field = str(existing.field or "").strip()
+        if not key and field.startswith("berechtigungen."):
+            key = field.split(".", 1)[1].strip()
+        if key:
+            belegt.add(norm_key(key))
     for n in namen:
         if norm_key(n) not in belegt:
             return n

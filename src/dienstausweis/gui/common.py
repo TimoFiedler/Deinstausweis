@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import queue
+import threading
 import tkinter as tk
 from tkinter import colorchooser, ttk
 
@@ -40,6 +42,37 @@ def enable_dnd(widget: tk.Misc, on_paths) -> None:
         pass
 
 
+def run_in_background(widget: tk.Misc, func, on_done) -> None:
+    """Führt ``func`` im Thread aus und ruft ``on_done(ergebnis, fehler)`` im Tk-Thread.
+
+    Der Thread selbst ruft nie Tk auf; ist ``widget`` inzwischen geschlossen,
+    wird das Ergebnis verworfen.
+    """
+    box: queue.Queue = queue.Queue(maxsize=1)
+    root = widget._root()
+
+    def work() -> None:
+        try:
+            box.put((func(), None))
+        except Exception as exc:
+            box.put((None, exc))
+
+    def poll() -> None:
+        try:
+            if not widget.winfo_exists():
+                return
+            result, error = box.get_nowait()
+        except queue.Empty:
+            root.after(40, poll)
+            return
+        except tk.TclError:
+            return
+        on_done(result, error)
+
+    threading.Thread(target=work, daemon=True).start()
+    root.after(10, poll)
+
+
 def fmt_mm(value: float) -> str:
     return f"{float(value):.1f}"
 
@@ -52,6 +85,56 @@ def px_to_mm(value: float, dpi: int) -> float:
     return float(value) * 25.4 / dpi
 
 
+class ScrollFrame(ttk.Frame):
+    """Senkrecht scrollbarer Bereich; Inhalt gehört in ``inner``.
+
+    ``inner`` ist so breit wie der sichtbare Bereich und mindestens so hoch,
+    die Scrollleiste erscheint nur bei Bedarf.
+    """
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.canvas = tk.Canvas(self, highlightthickness=0, bd=0, width=1, height=1)
+        self.canvas.ui_key = "background"
+        self.canvas.is_scroll_canvas = True
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = ttk.Frame(self.canvas)
+        self._window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self._pending = False
+        self.canvas.bind("<Configure>", self._schedule)
+        self.inner.bind("<Configure>", self._schedule)
+
+    def _schedule(self, _event=None) -> None:
+        if not self._pending:
+            self._pending = True
+            self.after_idle(self._layout)
+
+    refresh = _schedule   # nach geändertem Inhalt aufrufen
+
+    def _layout(self) -> None:
+        self._pending = False
+        if not self.winfo_exists():
+            return
+        width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+        total = max(height, self.inner.winfo_reqheight())
+        self.canvas.itemconfigure(self._window, width=width, height=total)
+        self.canvas.configure(scrollregion=(0, 0, width, total))
+        if total > height and not self.scrollbar.winfo_manager():
+            self.scrollbar.pack(side="right", fill="y", before=self.canvas)
+        elif total <= height and self.scrollbar.winfo_manager():
+            self.scrollbar.pack_forget()
+            self.canvas.yview_moveto(0)
+
+
+def wrap_label(label: ttk.Label) -> ttk.Label:
+    """Bricht den Text auf die tatsächliche Breite um (kein Abschneiden)."""
+    label.configure(wraplength=200)
+    label.bind("<Configure>", lambda e: label.configure(wraplength=max(100, e.width - 4)))
+    return label
+
+
 class Card(tk.Frame):
     """Weiße Karte mit abgerundeten Ecken (moderner Kartenbereich).
 
@@ -59,7 +142,7 @@ class Card(tk.Frame):
     im Attribut ``body``. Farben folgen dem Farbschema (theme.CURRENT_UI).
     """
 
-    def __init__(self, master, radius: int = 12, pad: int = 18, **kwargs):
+    def __init__(self, master, radius: int = 8, pad: int = 8, **kwargs):
         from . import theme as theme_mod
 
         self._theme_mod = theme_mod
@@ -211,7 +294,7 @@ class ColorButton(tk.Button):
         self._color = color
         self._allow_empty = allow_empty
         self._callback = kwargs.pop("command", None)
-        super().__init__(master, command=self._pick, width=8, **kwargs)
+        super().__init__(master, command=self._pick, width=7, padx=0, pady=0, **kwargs)
         self._apply_color()
 
     def configure(self, cnf=None, **kwargs):

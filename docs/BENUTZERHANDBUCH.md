@@ -18,7 +18,8 @@ Daraus entstehen pro Person zwei Kartenseiten (Vorder- und Rückseite), die als
 Ein **Profil** ist ein benanntes Bündel von Einstellungen und Layouts – z. B.
 „Werk Berlin“ und „Werk München“ mit unterschiedlichen Logos und Texten.
 
-- **Neu / Duplizieren / Löschen** – Schaltflächen im Hauptfenster.
+- **Neu / Duplizieren / Importieren / Exportieren / Löschen** – im Menü **Profil verwalten**
+  des Hauptfensters.
 - **Importieren / Exportieren** – Profile werden als JSON-Datei gespeichert und
   können auf andere Rechner mitgenommen werden.
 - Jedes Profil kann **mehrere Layouts** speichern; das aktive Layout bestimmt
@@ -31,6 +32,8 @@ Anwendung ist damit vollständig portabel (z. B. vom USB-Stick).
 
 Ein Layout besteht immer aus **Vorder- und Rückseite** plus:
 
+- *(Kartengröße, Kartenfarbe, Rückseiten-Art und Foto-Zuschnitt stehen im Konfigurator
+  auf dem Reiter **Karte und Foto**.)*
 - **Kartengröße**: frei wählbar (Breite/Höhe in mm), Vorlage **CR80**
   (85,6 × 53,98 mm), A4, A6, DIN lang oder eigene Maße.
 - **Foto-Fenster**: *Augenhöhe* (Anteil der Foto-Höhe, Standard 42 %),
@@ -91,7 +94,10 @@ Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
   | Rundung | abgerundete Ecken (mm) |
   | Sichtbar | Element ein-/ausblenden |
 
-- **Änderungen werden automatisch gespeichert** (in der Profil-JSON).
+Das Eigenschaftenpanel lässt sich bei langen Listen mit dem Mausrad oder der
+Scrollleiste bedienen. **Änderungen werden automatisch gespeichert** (in der
+Profil-JSON); beim Schließen werden offene Eigenschaftseingaben nochmals
+übernommen.
 - **Kartenfläche und Rundung**: Farbe der Karte (Hintergrund) und Eck-Rundung
   lassen sich direkt über „Kartenfläche“ und „Rundung“ einstellen.
 
@@ -110,7 +116,7 @@ Berechtigung legen Sie fest:
 
 | Spalte | Bedeutung |
 |---|---|
-| **Berechtigung** | Name der Berechtigung (z. B. „Presse“) – genau so heißt später der **Schlüssel** des Kreuz-Elements. |
+| **Berechtigung** | Name der Berechtigung (z. B. „Presse“); er wird als Feld `berechtigungen.<Name>` im Layout verwendet. |
 | **Excel-Spalte** | Die Spalte der Mitarbeiter.xlsx, aus der die Berechtigung gelesen wird. |
 | **Gesetzt-Werte** | Welche Zellwerte „gesetzt“ bedeuten – kommagetrennt, z. B. `1, x, ja`. Leer = Standard (`1/wahr/x/ja/✓ …`). |
 | **Nicht gesetzt-Werte** | Welche Zellwerte „nicht gesetzt“ bedeuten (z. B. `nein, 0`) – diese haben Vorrang. |
@@ -139,25 +145,22 @@ Konfigurator):
 
 | Eigenschaft | Bedeutung |
 |---|---|
-| **Feld** | Datenquelle: `extras.<Spaltenname>` (z. B. eine 0/1-Spalte) – gesetzt bei 1/wahr/x/ja; oder `flex_items`, `kuerzel`, `kuerzel_klartext` – gesetzt, wenn der **Schlüssel** in der Liste der Person steht. **Leer** = statisches Kästchen. |
-| **Berechtigung** | Welche Berechtigung zu diesem Kästchen gehört – **Auswahlliste mit den Namen aus Einstellungen → „Berechtigungen“** (eigener Text bleibt möglich). Eine Statuszeile darunter zeigt, ob der Name in der Tabelle passt. Neue Kästchen werden automatisch angelegt: Feld „flex_items“ gesetzt und **vorbelegt** (Text rechts daneben bzw. der nächste freie Tabellenname). |
-| **Standard** | Nur bei leerem Feld: Kästchen dauerhaft gesetzt. |
+| **Berechtigung / Feld** | **Auswahlliste** mit den Namen aus Einstellungen → „Berechtigungen“. Die Auswahl bindet das Kreuz direkt an `berechtigungen.<Name>` (boolescher Wert pro Person). Bestehende Bindungen über `flex_items`, `kuerzel`, `kuerzel_klartext`, `extras.<Spalte>` sowie andere direkte Felder bleiben lesbar und werden beim Öffnen als kompatible Auswahl angeboten. |
+| **Standard** | Bei leerer Auswahl: statisches Kästchen dauerhaft setzen oder leer lassen. |
 | **Marke** | `kreuz`, `haken` oder `punkt`. |
 | Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
 
-Das Beispiel `examples/layout_vlexx.json` hat links neben jeder Berechtigung
-ein Kästchen, gebunden an `flex_items` mit dem jeweiligen Schlüssel. Wird eine
-Berechtigung über die Zuordnungstabelle (Einstellungen → „Berechtigungen“)
-gelesen, trägt sie genau diesen Namen in `flex_items` ein – das Beispiel
-funktioniert dann ohne weitere Anpassung. Wer eine feste Excel-Spalte binden
-möchte, nimmt `extras.<Spaltenname>` – die Spaltennamen der zuletzt
-gewählten Mitarbeiter.xlsx werden im Auswahlfeld direkt angeboten.
+Das Beispiel `examples/layout_vlexx.json` bindet jedes Kästchen direkt an
+`berechtigungen.<Name>`. Der Import wertet diese booleschen Berechtigungswerte
+aus. Bestehende `flex_items`-/`kuerzel`- und `extras.<Spalte>`-Layouts bleiben
+lesbar; wenn ihre Zuordnung in der Berechtigungstabelle eindeutig ist, wird sie
+beim Öffnen im Konfigurator auf die aktuelle Auswahlliste abgebildet.
 
 > **Die Rückseite zeigt Texte, aber keine Kästchen?** Dann enthält das
 > verwendete **Layout keine Kreuz-Elemente** – die Kästchen sind eigene
 > Elemente. Über „Hinzufügen → Kreuz (Berechtigung)“ links neben jede
-> Textzeile legen (der Konfigurator ordnet das Kästchen dabei automatisch
-> zu), oder ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
+> Textzeile legen und im Eigenschaftenfeld die passende Berechtigung auswählen,
+> oder ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
 >
 > **Kästchen sind da, aber es erscheinen keine Haken?** Dann ist das Kästchen
 > keiner Berechtigung zugeordnet: Im Layout-Konfigurator anklicken und unter
