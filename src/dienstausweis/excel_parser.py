@@ -154,6 +154,36 @@ def spalte_index(kopf, name: str) -> int | None:
     return None
 
 
+def eindeutige_kopfzeile(kopf) -> list[str]:
+    """Macht gleichnamige Spalten unterscheidbar: ``ja``, ``ja (2)``, ``ja (3)`` …
+
+    Die erste Spalte behält ihren Namen (bestehende Zuordnungen bleiben gültig),
+    jede weitere gleichnamige bekommt ihre laufende Nummer. Nur so lässt sich
+    jede einzelne Spalte einer Berechtigung zuordnen – und die Werte
+    überschreiben sich in ``person.extras`` nicht gegenseitig.
+    """
+    gesehen: dict[str, int] = {}
+    ergebnis: list[str] = []
+    belegt = {str(k).strip().casefold() for k in kopf if str(k).strip()}
+    for k in kopf:
+        name = str(k).strip()
+        if not name:
+            ergebnis.append(name)
+            continue
+        key = name.casefold()
+        gesehen[key] = gesehen.get(key, 0) + 1
+        nr = gesehen[key]
+        if nr > 1:
+            kandidat = f"{name} ({nr})"
+            while kandidat.casefold() in belegt:
+                nr += 1
+                kandidat = f"{name} ({nr})"
+            belegt.add(kandidat.casefold())
+            name = kandidat
+        ergebnis.append(name)
+    return ergebnis
+
+
 def spaltenwerte(zeilen, idx: int) -> list[tuple[str, int]]:
     """Vorkommende Werte einer Spalte: (Wert, Anzahl), häufigste zuerst."""
     zaehler: dict[str, int] = {}
@@ -223,7 +253,7 @@ def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
                 hits = len(_match_columns([_cell_str(c) for c in row], synonyms))
                 if hits > best:
                     best, header_idx = hits, i
-            kopf = [_cell_str(c) for c in rows[header_idx]]
+            kopf = eindeutige_kopfzeile([_cell_str(c) for c in rows[header_idx]])
             zeilen = [[_cell_str(c) for c in r] for r in rows[header_idx + 1:]]
             blaetter.append((ws.title, kopf, zeilen[:max_zeilen]))
     finally:
@@ -330,7 +360,7 @@ def workbook_headers(
             hits, header = max(candidates, key=lambda item: item[0])
             if hits == 0:
                 header = candidates[0][1]
-            for value in header:
+            for value in eindeutige_kopfzeile(header):
                 key = value.strip().casefold()
                 if key and key not in seen:
                     headers.append(value.strip())
@@ -404,12 +434,13 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 if len(mapping) > best_hits:
                     best_hits = len(mapping)
                     header_idx = i
-            headers = [_cell_str(c) for c in rows[header_idx]]
+            roh_headers = [_cell_str(c) for c in rows[header_idx]]
             data_rows = rows[header_idx + 1:]
             if not data_rows:
                 continue
 
-            person_cols_map = _match_columns(headers, synonyms)
+            person_cols_map = _match_columns(roh_headers, synonyms)
+            headers = eindeutige_kopfzeile(roh_headers)
             warnings: list[str] = list(sheet_warnings)
             if "nachname" not in person_cols_map:
                 # Fallback: 1. Spalte = Nachname, 2. = Vorname

@@ -132,3 +132,38 @@ def test_kreuz_zeigt_nur_passende_eigenschaften(configurator, root):
     root.update()
     assert configurator.prop_rows["marke"].winfo_manager()
     assert not configurator.prop_rows["font_family"].winfo_manager()
+
+
+def test_vorschau_spalte_per_klick_zuordnen(root, settings, write_xlsx, data_dir):
+    """Klick auf eine Spalte der Vorschau ordnet sie der gewählten Berechtigung zu –
+    auch bei mehreren gleichnamigen „ja“-Spalten."""
+    from dienstausweis.gui.dialogs import SettingsDialog
+
+    pfad = write_xlsx(data_dir / "p.xlsx", {"FLEX": [
+        ["Name", "Vorname", "Berechtigung", "ja", "Berechtigung", "ja"],
+        ["A", "B", "EBO", 1, "Zug", 0],
+        ["C", "D", "EBO", 0, "Zug", 1],
+    ]})
+    settings.data["last_excel_path"] = str(pfad)
+    settings.data["berechtigungen"] = [
+        {"name": "Zug", "spalte": "ja", "gesetzt": "", "nicht_gesetzt": ""}]
+    dialog = SettingsDialog(root, settings)
+    dialog._zeige_seite("Berechtigungen")
+    for _ in range(100):
+        root.update()
+        if dialog._vorschau_blaetter:
+            break
+    tree = dialog._vorschau_tree
+    item = dialog.berecht_tree.get_children()[0]
+    dialog.berecht_tree.selection_set(item)
+    root.update()
+
+    # Spalte „ja (2)“ ist die 6. Datenspalte -> Tree-Spalte #7 (#1 = ✓)
+    x = sum(tree.column(c, "width") for c in tree["columns"][:6]) + 10
+    tree.event_generate("<Button-1>", x=x, y=5)
+    root.update()
+    assert settings.berechtigungen[0]["spalte"] == "ja (2)"
+    assert dialog._b_var_spalte.get() == "ja (2)"
+    assert tree.heading("c5")["text"].startswith("▶")
+    assert "1 von 2" in dialog._ergebnis_label.cget("text")
+    dialog.destroy()

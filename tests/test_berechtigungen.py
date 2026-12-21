@@ -316,3 +316,34 @@ class TestSchluesselVorschlag:
         assert name in person.flex_items
         assert _kreuz_gesetzt(kreuze[0], person) is True
         assert _kreuz_gesetzt(kreuze[-1], person) is False  # „Presse“ nicht gesetzt
+
+
+class TestGleichnamigeSpalten:
+    """Mehrere Spalten „ja“ nebeneinander: jede muss einzeln zuordenbar sein."""
+
+    KOPF = ["Name", "Vorname", "Berechtigung", "ja", "Berechtigung", "ja", "Berechtigung", "ja"]
+
+    def test_kopfzeile_wird_eindeutig(self):
+        from dienstausweis.excel_parser import eindeutige_kopfzeile
+
+        assert eindeutige_kopfzeile(self.KOPF) == [
+            "Name", "Vorname", "Berechtigung", "ja", "Berechtigung (2)", "ja (2)",
+            "Berechtigung (3)", "ja (3)"]
+        # bereits vergebene Namen werden nicht doppelt belegt
+        assert eindeutige_kopfzeile(["ja", "ja", "ja (2)"]) == ["ja", "ja (3)", "ja (2)"]
+
+    def test_jede_ja_spalte_einzeln_zuordenbar(self, settings, write_xlsx, tmp_path):
+        pfad = write_xlsx(tmp_path / "p.xlsx", {"FLEX": [
+            self.KOPF,
+            ["A", "B", "EBO", 1, "Zug", 0, "Notdienst", 1],
+            ["C", "D", "EBO", 0, "Zug", 1, "Notdienst", 0],
+        ]})
+        settings.data["berechtigungen"] = [
+            {"name": "EBO", "spalte": "ja", "gesetzt": "", "nicht_gesetzt": ""},
+            {"name": "Zug", "spalte": "ja (2)", "gesetzt": "", "nicht_gesetzt": ""},
+            {"name": "Notdienst", "spalte": "ja (3)", "gesetzt": "", "nicht_gesetzt": ""},
+        ]
+        sheet = parse_workbook(pfad, settings).sheets[0]
+        assert sheet.persons[0].berechtigungen == {"EBO": True, "Zug": False, "Notdienst": True}
+        assert sheet.persons[1].berechtigungen == {"EBO": False, "Zug": True, "Notdienst": False}
+        assert not any("fehlt" in w for w in sheet.warnings)

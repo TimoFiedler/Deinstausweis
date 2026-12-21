@@ -395,8 +395,9 @@ class SettingsDialog(tk.Toplevel):
             "Berechtigungen", "Berechtigungen zuordnen",
             "Legen Sie fest, aus welcher Excel-Spalte jede Berechtigung gelesen "
             "wird und welche Zellwerte „gesetzt“ bzw. „nicht gesetzt“ bedeuten. "
-            "Die Live-Vorschau zeigt die echten Daten – per Klick wählen Sie "
-            "Spalte und Werte aus und sehen sofort, wer welche Berechtigung hat.")
+            "Die Live-Vorschau zeigt die echten Daten – per Klick auf eine Spalte "
+            "bzw. auf Werte wählen Sie aus und sehen sofort, wer welche "
+            "Berechtigung hat.")
         def tabelle(parent, spalten, hoehe: int):
             wrap = ttk.Frame(parent)
             wrap.pack(fill="x")
@@ -474,6 +475,11 @@ class SettingsDialog(tk.Toplevel):
         self._blatt_box.bind("<<ComboboxSelected>>", lambda e: self._vorschau_aktualisieren())
         self._vorschau_info = ttk.Label(frame, style="Muted.TLabel")
         self._vorschau_info.pack(anchor="w")
+        wrap_label(ttk.Label(
+            frame, style="Muted.TLabel",
+            text="Tipp: Eine Spalte in der Vorschau anklicken, um sie der gewählten "
+                 "Berechtigung zuzuordnen. Gleichnamige Spalten werden "
+                 "durchnummeriert (ja, ja (2), ja (3) …).")).pack(fill="x")
 
         v_frame = ttk.Frame(frame)
         v_frame.pack(fill="x")
@@ -485,6 +491,8 @@ class SettingsDialog(tk.Toplevel):
         vscroll_x = ttk.Scrollbar(frame, orient="horizontal", command=self._vorschau_tree.xview)
         self._vorschau_tree.configure(xscrollcommand=vscroll_x.set)
         vscroll_x.pack(fill="x")
+        self._vorschau_tree.bind("<Button-1>", self._vorschau_klick)
+        self._vorschau_tree.bind("<Motion>", self._vorschau_cursor)
         self._ergebnis_label = wrap_label(ttk.Label(
             frame, text="Oben eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat."))
         self._ergebnis_label.pack(fill="x", pady=(SPACE["s"], 0))
@@ -558,7 +566,17 @@ class SettingsDialog(tk.Toplevel):
             source.append(eintrag)
         self.settings.save()
         self._berecht_refresh()
+        self._berecht_waehlen(name)
         self._vorschau_aktualisieren()
+
+    def _berecht_waehlen(self, name: str) -> None:
+        """Wählt die Zuordnung mit diesem Namen in der Liste aus (nach dem Neuaufbau)."""
+        for item in self.berecht_tree.get_children():
+            if str(self.berecht_tree.item(item, "values")[0]).strip().casefold() \
+                    == name.strip().casefold():
+                self.berecht_tree.selection_set(item)
+                self.berecht_tree.focus(item)
+                break
 
     def _berecht_entfernen(self) -> None:
         source = self.settings.berechtigungen
@@ -571,6 +589,38 @@ class SettingsDialog(tk.Toplevel):
         self._vorschau_aktualisieren()
 
     # --- Berechtigungen: Excel-Vorschau --------------------------------
+    def _vorschau_spalte_bei(self, event) -> str | None:
+        """Name der Excel-Spalte unter dem Mauszeiger (None: ✓-Spalte/Lücke)."""
+        tree = self._vorschau_tree
+        if tree.identify_region(event.x, event.y) not in ("heading", "cell"):
+            return None
+        try:
+            nr = int(tree.identify_column(event.x).lstrip("#")) - 1   # 0 = ✓-Spalte
+        except ValueError:
+            return None
+        kopf, _zeilen = self._vorschau_daten()
+        if nr < 1 or nr - 1 >= len(kopf):
+            return None
+        return str(kopf[nr - 1]).strip() or None
+
+    def _vorschau_cursor(self, event) -> None:
+        klickbar = self._vorschau_spalte_bei(event) is not None
+        self._vorschau_tree.configure(cursor="hand2" if klickbar else "")
+
+    def _vorschau_klick(self, event):
+        """Klick auf eine Spalte der Vorschau ordnet sie der Berechtigung zu."""
+        spalte = self._vorschau_spalte_bei(event)
+        if spalte is None:
+            return None
+        if not self._b_var_name.get().strip():
+            self._ergebnis_label.configure(
+                text="Zuerst oben eine Berechtigung auswählen oder einen Namen eingeben, "
+                     "dann die Spalte anklicken.")
+            return "break"
+        self._b_var_spalte.set(spalte)
+        self._berecht_speichern()
+        return "break"
+
     def _vorschau_datei(self) -> None:
         pfad = filedialog.askopenfilename(
             parent=self, title="Mitarbeiter.xlsx wählen",
@@ -639,11 +689,11 @@ class SettingsDialog(tk.Toplevel):
         kurz = (name[:18] + "…") if len(name) > 18 else name
         tree.heading("res", text=("✓ " + kurz) if kurz else "✓")
         tree.column("res", width=70, anchor="center", stretch=False)
+        idx = spalte_index(kopf, spalte) if spalte else None
         for i, k in enumerate(kopf):
-            tree.heading(f"c{i}", text=k or f"Spalte{i + 1}")
+            tree.heading(f"c{i}", text=("▶ " if i == idx else "") + (k or f"Spalte{i + 1}"))
             tree.column(f"c{i}", width=100, minwidth=60, stretch=False)
 
-        idx = spalte_index(kopf, spalte) if spalte else None
         if self._vorschau_pfad:
             info = Path(self._vorschau_pfad).name
             if eintrag is not None and spalte and idx is None:
