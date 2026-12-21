@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
 
 ## [Unreleased]
 
+## [1.10.1] – 2026-12-21
+
 ### Behoben
 - **Layout-Eigenschaften scrollbar**: Das rechte Eigenschaftenpanel lässt sich
   per Mausrad und Scrollleiste bedienen.
