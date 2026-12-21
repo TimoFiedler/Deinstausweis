@@ -225,30 +225,72 @@ def _is_wahrwert(value: str) -> bool:
 LISTEN_FELDER = ("flex_items", "kuerzel", "kuerzel_klartext")
 
 
-def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
-    """Ist das Kreuz/Kästchen gesetzt?
+def _berechtigungswert(person: Person, name: str) -> bool | None:
+    """Berechtigungswert suchen; ``None`` bedeutet, dass kein Mapping vorliegt."""
+    gesucht = name.strip().casefold()
+    for key, value in person.berechtigungen.items():
+        if str(key).strip().casefold() == gesucht:
+            if isinstance(value, bool):
+                return value
+            return _is_wahrwert(str(value))
+    return None
 
-    Binding über ``element.field``:
-    - leer: statisch – gesetzt, wenn ``extra['checked']`` wahr ist
-    - Listenfeld (flex_items/kuerzel/kuerzel_klartext): gesetzt, wenn
-      ``extra['schluessel']`` (Ersatz: ``text``) in der Liste steht –
-      Ersatz: gleichnamige Extras-Spalte (z. B. 0/1-Spalte)
-    - sonst (z. B. ``extras.<Spaltenname>``): gesetzt, wenn der Wert
-      wahrhaftig ist (1/wahr/x/ja …)
+
+def _extras_wert(person: Person, name: str) -> str:
+    """Zusatzspalte ohne Beachtung von Groß-/Kleinschreibung suchen."""
+    gesucht = name.strip().casefold()
+    for key, value in person.extras.items():
+        if str(key).strip().casefold() == gesucht:
+            return str(value)
+    return ""
+
+
+def _enthaelt(items, name: str) -> bool:
+    gesucht = name.strip().casefold()
+    return bool(gesucht) and any(str(item).strip().casefold() == gesucht for item in items or [])
+
+
+def _permission_fallback(person: Person, name: str) -> bool:
+    """Kompatibilität für Profile, die noch keine explizite Zuordnung speichern."""
+    return (
+        any(_enthaelt(getattr(person, feld, []), name) for feld in LISTEN_FELDER)
+        or _is_wahrwert(_extras_wert(person, name))
+    )
+
+
+def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
+    """Prüft, ob ein Berechtigungs-Kästchen gesetzt wird.
+
+    Neue Layouts verwenden ``berechtigungen.<Name>``. Dieser Name wird in den
+    Einstellungen einer Excel-Spalte zugeordnet und beim Einlesen ausgewertet.
+    Alte Layouts mit ``flex_items``/``kuerzel`` und ``extras.<Spalte>`` bleiben
+    weiterhin lesbar.
     """
-    feld = (element.field or "").strip()
+    feld = str(element.field or "").strip()
     if not feld:
         return _is_wahrwert(str(element.extra.get("checked", "")))
     if person is None:
         return False
+
     schluessel = str(element.extra.get("schluessel", "")).strip() or element.text.strip()
     if feld in LISTEN_FELDER:
+        wert = _berechtigungswert(person, schluessel) if schluessel else None
+        if wert is not None:
+            return wert
         items = getattr(person, feld, []) or []
-        if schluessel and any(
-            str(s).strip().casefold() == schluessel.casefold() for s in items
-        ):
-            return True
-        return bool(schluessel) and _is_wahrwert(str(person.extras.get(schluessel, "")))
+        return _enthaelt(items, schluessel) or bool(
+            schluessel and _is_wahrwert(_extras_wert(person, schluessel)))
+
+    if feld.startswith("berechtigungen."):
+        name = feld.split(".", 1)[1].strip()
+        wert = _berechtigungswert(person, name)
+        return wert if wert is not None else _permission_fallback(person, name)
+
+    if feld.startswith("extras."):
+        return _is_wahrwert(person.field_value(feld))
+
+    # Unbekannte bzw. normale dynamische Felder behalten ihr bisheriges
+    # Verhalten. Neue Berechtigungsbindungen verwenden den Namespace oben.
     return _is_wahrwert(person.field_value(feld))
 
 

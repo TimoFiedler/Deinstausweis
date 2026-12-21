@@ -1025,6 +1025,11 @@ def gui_smoke() -> int:
         from .configurator import LayoutConfigurator
         from .dialogs import SelfTestDialog, SettingsDialog
 
+        smoke_permission = {
+            "name": "GUI-Smoke-Berechtigung", "spalte": "X",
+            "gesetzt": "1", "nicht_gesetzt": "",
+        }
+        settings.berechtigungen.append(smoke_permission)
         cfg = LayoutConfigurator(root, win.profiles[0], settings)
         root.update()
         # Undo/Redo, Einrasten und Raster bedienen (darf nicht werfen)
@@ -1038,7 +1043,20 @@ def gui_smoke() -> int:
         cfg._del_element()
         cfg.undo()
         root.update()
+        # Berechtigung im Kreuzfeld direkt auswählen (neue Bindung)
+        cfg.new_type_var.set("kreuz")
+        cfg._add_element()
+        root.update()
+        cfg.props["field"].set("GUI-Smoke-Berechtigung")
+        cfg._apply_props()
+        if cfg.selected is None or cfg.selected.field != "berechtigungen.GUI-Smoke-Berechtigung":
+            raise AssertionError("Kreuzfeld wurde nicht als Berechtigung gespeichert")
+        cfg._del_element()
+        cfg.new_type_var.set("text")
         cfg.close()
+        settings.berechtigungen[:] = [
+            b for b in settings.berechtigungen
+            if b.get("name") != "GUI-Smoke-Berechtigung"]
 
         dlg = SettingsDialog(root, settings, profiles=win.profiles)
         root.update()

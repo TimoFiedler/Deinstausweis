@@ -66,9 +66,28 @@ class TestZuordnungstabelle:
         assert "Eisenbahnbediensteter gem. § 64a EBO" in a.flex_items
         assert "Eisenbahnbediensteter gem. § 64a EBO" not in b.flex_items
         assert "Eisenbahnbediensteter gem. § 64a EBO" not in c.flex_items
-        # Zusätzlich als extra.<Name> verfügbar (1/0)
+        assert a.berechtigungen["Eisenbahnbediensteter gem. § 64a EBO"] is True
+        assert b.berechtigungen["Eisenbahnbediensteter gem. § 64a EBO"] is False
+        assert c.berechtigungen["Eisenbahnbediensteter gem. § 64a EBO"] is False
+        # Kompatibilitätsspiegel für ältere Layouts
         assert a.extras["Eisenbahnbediensteter gem. § 64a EBO"] == "1"
         assert b.extras["Eisenbahnbediensteter gem. § 64a EBO"] == "0"
+
+    def test_berechtigung_darf_aus_personenfeld_kommen(self, settings, write_xlsx, tmp_path):
+        settings.berechtigungen.append({
+            "name": "Interner Zugriff",
+            "spalte": "Nachname",
+            "gesetzt": "Müller",
+            "nicht_gesetzt": "",
+        })
+        pfad = write_xlsx(tmp_path / "p.xlsx", {"FLEX": [
+            ["Nachname", "Vorname", "Dienst"],
+            ["Müller", "Anna", 0],
+            ["Schmidt", "Tobias", 1],
+        ]})
+        a, b = parse_workbook(pfad, settings).sheets[0].persons
+        assert a.berechtigungen["Interner Zugriff"] is True
+        assert b.berechtigungen["Interner Zugriff"] is False
 
     def test_nicht_gesetzt_hat_vorrang(self, settings):
         p = Person(nachname="A", vorname="B")
@@ -112,12 +131,16 @@ class TestZuordnungstabelle:
             (REPO / "examples" / "layout_vlexx.json").read_text(encoding="utf-8"))
         lay = CardLayout.from_dict(daten)
         sheet = parse_workbook(pfad, settings).sheets[0]
-        kreuz = [e for e in lay.back_elements
-                 if e.type == "kreuz"
-                 and e.extra.get("schluessel") == "Eisenbahnbediensteter gem. § 64a EBO"][0]
+        permission_name = "Eisenbahnbediensteter gem. § 64a EBO"
+        kreuz = next(
+            e for e in lay.back_elements
+            if e.type == "kreuz" and e.field == f"berechtigungen.{permission_name}"
+        )
         from dienstausweis.rendering import _kreuz_gesetzt
         assert _kreuz_gesetzt(kreuz, sheet.persons[0]) is True
         assert _kreuz_gesetzt(kreuz, sheet.persons[1]) is False
+        assert render_side(lay, "back", sheet.persons[0], None, dpi=150).tobytes() != \
+               render_side(lay, "back", sheet.persons[1], None, dpi=150).tobytes()
 
     def test_einstellungen_rundlauf(self, settings, tmp_path):
         settings.berechtigungen.append({"name": "A", "spalte": "B",
@@ -127,3 +150,27 @@ class TestZuordnungstabelle:
         wieder = AppSettings(settings.path)
         assert wieder.berechtigungen[0]["name"] == "A"
         assert wieder.berechtigungen[0]["spalte"] == "B"
+
+    def test_gespeicherte_zuordnung_wird_beim_neuen_import_angewendet(
+        self, settings, write_xlsx, tmp_path
+    ):
+        settings.berechtigungen.append({
+            "name": "Rollenzugang",
+            "spalte": "Zugang",
+            "gesetzt": "aktiv",
+            "nicht_gesetzt": "gesperrt",
+        })
+        settings.save()
+
+        from dienstausweis.settings import AppSettings
+
+        geladene_einstellungen = AppSettings(settings.path)
+        pfad = write_xlsx(tmp_path / "personen.xlsx", {"FLEX": [
+            ["Name", "Vorname", "Zugang"],
+            ["Muster", "Erika", "aktiv"],
+            ["Beispiel", "Max", "gesperrt"],
+        ]})
+        personen = parse_workbook(pfad, geladene_einstellungen).sheets[0].persons
+
+        assert personen[0].berechtigungen["Rollenzugang"] is True
+        assert personen[1].berechtigungen["Rollenzugang"] is False

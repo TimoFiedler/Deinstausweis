@@ -278,6 +278,7 @@ class Person:
     kuerzel_klartext: list[str] = dc_field(default_factory=list)  # aufgelöst
     sheet: str = ""
     row: int = 0
+    berechtigungen: dict[str, bool] = dc_field(default_factory=dict)
 
     @property
     def display_name(self) -> str:
@@ -300,6 +301,12 @@ class Person:
             return "\n".join(self.kuerzel)
         if name == "kuerzel_klartext":
             return "\n".join(self.kuerzel_klartext)
+        if name.startswith("berechtigungen."):
+            permission_name = name.split(".", 1)[1].strip().casefold()
+            for key, value in self.berechtigungen.items():
+                if str(key).strip().casefold() == permission_name:
+                    return "1" if value else "0"
+            return ""
         if name.startswith("extras."):
             return str(self.extras.get(name.split(".", 1)[1], ""))
         return ""

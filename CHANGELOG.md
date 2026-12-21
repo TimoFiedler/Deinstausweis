@@ -3,6 +3,23 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unreleased]
+
+### Verbessert
+- **Eigenschaften im Layout-Konfigurator scrollbar**: Das rechte Panel lässt
+  sich per Mausrad oder Scrollleiste bedienen.
+- **Berechtigungen zuverlässig speichern/übernehmen**: Änderungen in der
+  Berechtigungstabelle werden sofort gespeichert; Eigenschaften des ausgewählten
+  Layout-Elements werden beim Speichern nochmals übernommen.
+- **Berechtigungs-Kreuze vereinfacht**: Die Einstellungen ordnen jede
+  Berechtigung einer Excel-Spalte und ihren gesetzten/nicht gesetzten Werten
+  zu. Im Layout-Konfigurator wird anschließend direkt der Berechtigungsname
+  für jedes Kreuz gewählt – ohne separates Schlüssel-Feld.
+- **Excel-Spaltenauswahl**: Einstellungen und Layout-Konfigurator erkennen
+  Kopfzeilen auch nach Titelzeilen und in mehreren Arbeitsblättern.
+- **Rückwärtskompatibilität**: Bestehende Layouts mit Schlüssel-/Listenfeld-
+  oder direkten Excel-Spalten-Bindungen funktionieren weiter.
+
 ## [1.7.0] – 2026-12-14
 
 ### Neu

@@ -57,6 +57,16 @@ class TestKreuzZustand:
         p.extras["EVU"] = "WAHR"
         assert _kreuz(e, p)
 
+    def test_settings_berechtigung_ist_eindeutiges_kreuzfeld(self):
+        e = self._element(field="berechtigungen.Presse")
+        p = Person(nachname="A", vorname="B", berechtigungen={"Presse": True})
+        assert _kreuz(e, p)
+        p.berechtigungen["Presse"] = False
+        p.flex_items.append("Presse")  # explizites Nein hat Vorrang vor dem Legacy-Spiegel
+        assert not _kreuz(e, p)
+        p.berechtigungen.clear()
+        assert _kreuz(e, p)  # alte Profile können weiter über flex_items auflösen
+
     def test_flex_items_mitgliedschaft(self):
         e = self._element(field="flex_items", text="Presse")
         e.extra["schluessel"] = "Presse"
@@ -136,12 +146,12 @@ class TestKreuzRendering:
 
     def test_schema_rundlauf(self):
         lay, e = self._layout()
-        e.extra.update({"schluessel": "Presse", "marke": "haken", "checked": True})
+        e.field = "berechtigungen.Presse"
+        e.extra.update({"marke": "haken"})
         wieder = LayoutElement.from_dict(e.to_dict())
         assert wieder.type == "kreuz"
-        assert wieder.extra["schluessel"] == "Presse"
+        assert wieder.field == "berechtigungen.Presse"
         assert wieder.extra["marke"] == "haken"
-        assert wieder.extra["checked"] is True
         # Migration akzeptiert den Typ
         daten, hinweise = migrate_dict(lay.to_dict(), "layout")
         assert not hinweise

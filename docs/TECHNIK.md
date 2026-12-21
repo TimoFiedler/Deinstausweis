@@ -126,6 +126,9 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
   },
   "flex_labels": { "Kraftfahrer": "Kraftführer (Kf)" },
   "abbr_labels": { "KF": "Kraftfahrer", "DL": "Dienstleiter" },
+  "berechtigungen": [
+    { "name": "Presse", "spalte": "Presse", "gesetzt": "1, ja", "nicht_gesetzt": "0, nein" }
+  ],
   "output": {
     "front_filename": "Front.pdf",
     "back_filename": "Back.pdf",
@@ -199,13 +202,16 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 ```
 
 **Elementtypen**: `text`, `field`, `image`, `logo`, `photo`, `kreuz`, `rect`,
-`ellipse`, `line`. `kreuz` zeigt ein Berechtigungs-Kästchen, dessen Marke
-(X/Haken/Punkt) aus Personendaten (`extras.<Spalte>`, `flex_items`-Mitgliedschaft)
-oder statisch (`extra.checked`) folgt. Die **Berechtigungs-Zuordnung**
-(`settings.berechtigungen`, Reiter „Berechtigungen“) wird beim Einlesen per
-`wende_berechtigungen_an` ausgewertet: benannte Spaltenwerte (gesetzt /
-nicht gesetzt) landen unter dem Berechtigungsnamen in `flex_items` bzw.
-`extras`. Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
+`ellipse`, `line`. Ein neues `kreuz` speichert seine Auswahl als
+`field: "berechtigungen.<Name>"`. Die **Berechtigungs-Zuordnung**
+(`settings.berechtigungen`, Reiter „Berechtigungen“) wird beim Excel-Import per
+`wende_berechtigungen_an` ausgewertet: der normalisierte Zellwert der
+konfigurierten Quellspalte landet als boolescher Wert in `Person.berechtigungen`.
+Die früheren Spiegel in `flex_items` und `extras` bleiben für alte Layouts
+verfügbar. Ältere `kreuz`-Layouts mit `flex_items`-/`kuerzel`-Schlüssel oder
+`extras.<Spalte>` werden weiterhin gerendert. Im Layout-Konfigurator wählt man
+für neue Kästchen direkt eine in den Einstellungen definierte Berechtigung.
+Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
 (`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
 Referenz – Positionen auf diesen Abständen rasten ein und werden als
 Hilfslinien mit Wert angezeigt. Zeilenumbruch-Prinzip: Texte werden
@@ -302,7 +308,7 @@ aus dem Bündel geladen (unabhängig von `cv2.data`).
 
 ## 9. Tests, CI und Qualitätstechnik
 
-- **pytest-Suite** (`tests/`, 158 Tests): Parser, Matching, Foto-Pipeline,
+- **pytest-Suite** (`tests/`, 219 Tests): Parser, Matching, Foto-Pipeline,
   Rendering (Golden Images mit Pixel-Toleranz), PDF, Status/CSV, Logging,
   Einstellungen, Profile, Robustheit (defekte Dateien), Abbruch, DPI,
   Theme, Vorschau-Korrektur. `python -m pytest tests/`

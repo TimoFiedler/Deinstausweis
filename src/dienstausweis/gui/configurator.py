@@ -18,6 +18,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from ..excel_parser import norm_key
 from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
 from ..rendering import _is_wahrwert as _ist_wahr
@@ -41,6 +42,8 @@ ELEMENT_LABELS = {
 }
 
 PREVIEW_DPI = 96
+STATIC_CROSS_FIELD_LABEL = "— statisch —"
+LEGACY_LIST_FIELDS = ("flex_items", "kuerzel", "kuerzel_klartext")
 
 
 class LayoutConfigurator(tk.Toplevel):
@@ -54,6 +57,7 @@ class LayoutConfigurator(tk.Toplevel):
         self.layout: CardLayout = profile.active_layout()
         self.side = "front"
         self.selected: LayoutElement | None = None
+        self._loading_props = False
         self._profil_logo = None
         try:
             from ..profiles_io import load_profile_logo
@@ -232,15 +236,48 @@ class LayoutConfigurator(tk.Toplevel):
 
     def _build_properties(self, parent) -> None:
         self.props = {}
+        self.prop_rows: dict[str, ttk.Frame] = {}
+        self.prop_labels: dict[str, ttk.Label] = {}
+        self._cross_field_choice_map: dict[str, str] = {}
         ttk.Label(parent, text="Eigenschaften").pack(anchor="w")
 
-        frame = ttk.Frame(parent)
-        frame.pack(fill="both", expand=True)
+        body = ttk.Frame(parent)
+        body.pack(fill="both", expand=True)
+        try:
+            from .theme import resolve_ui
 
-        def row(label: str, widget_factory) -> tk.Widget:
+            canvas_bg = resolve_ui(self.settings)["background"]
+        except Exception:
+            canvas_bg = "#F3F6FB"
+        self.property_canvas = tk.Canvas(
+            body, background=canvas_bg, borderwidth=0, highlightthickness=0)
+        self.property_scrollbar = ttk.Scrollbar(
+            body, orient="vertical", command=self.property_canvas.yview)
+        self.property_canvas.configure(yscrollcommand=self.property_scrollbar.set)
+        self.property_scrollbar.pack(side="right", fill="y")
+        self.property_canvas.pack(side="left", fill="both", expand=True)
+        frame = ttk.Frame(self.property_canvas)
+        self._property_window = self.property_canvas.create_window(
+            (0, 0), window=frame, anchor="nw")
+        frame.bind(
+            "<Configure>",
+            lambda _event: self.property_canvas.configure(
+                scrollregion=self.property_canvas.bbox("all")),
+        )
+        self.property_canvas.bind(
+            "<Configure>",
+            lambda event: self.property_canvas.itemconfigure(
+                self._property_window, width=event.width),
+        )
+
+        def row(label: str, widget_factory, key: str = "") -> tk.Widget:
             r = ttk.Frame(frame)
             r.pack(fill="x", pady=1)
-            ttk.Label(r, text=label, width=15, anchor="w").pack(side="left")
+            label_widget = ttk.Label(r, text=label, width=15, anchor="w")
+            label_widget.pack(side="left")
+            if key:
+                self.prop_rows[key] = r
+                self.prop_labels[key] = label_widget
             widget = widget_factory(r)
             if isinstance(widget, (ttk.Entry, tk.Entry, ttk.Combobox)):
                 widget.pack(side="left", fill="x", expand=True)
@@ -256,9 +293,9 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["h"] = row("Höhe (mm):", lambda r: ttk.Entry(r, width=8))
         self.px_label = row("Pixel @300dpi:", lambda r: ttk.Label(r, text="-"))
 
-        self.props["text"] = row("Text:", lambda r: ttk.Entry(r))
+        self.props["text"] = row("Text:", lambda r: ttk.Entry(r), key="text")
         self.props["field"] = row("Feld:", lambda r: ttk.Combobox(
-            r, values=self._field_values()))
+            r, values=self._field_values()), key="field")
         self.props["src"] = row("Bilddatei:", lambda r: ttk.Entry(r))
 
         self.props["font_family"] = row("Schriftart:", lambda r: ttk.Combobox(
@@ -287,16 +324,15 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_btn"] = row("Rahmenfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
         self.props["border_width_mm"] = row("Rahmenstärke:", lambda r: ttk.Entry(r, width=8))
         self.props["corner_radius_mm"] = row("Rundung:", lambda r: ttk.Entry(r, width=8))
-        self.props["schluessel"] = row("Schlüssel:", lambda r: ttk.Entry(r))
         self.props["marke"] = row("Marke:", lambda r: ttk.Combobox(
-            r, values=("kreuz", "haken", "punkt")))
+            r, values=("kreuz", "haken", "punkt")), key="marke")
         self.props["checked_var"] = tk.BooleanVar(value=False)
         self.props["checked_box"] = row("Standard:", lambda r: ttk.Checkbutton(
-            r, text="gesetzt", variable=self.props["checked_var"]))
+            r, text="gesetzt", variable=self.props["checked_var"]), key="checked")
 
         self.props["visible_var"] = tk.BooleanVar(value=True)
         row("Sichtbar:", lambda r: ttk.Checkbutton(
-            r, text="sichtbar", variable=self.props["visible_var"]))
+            r, text="sichtbar", variable=self.props["visible_var"]), key="visible")
 
         clear_row = ttk.Frame(frame)
         clear_row.pack(fill="x", pady=4)
@@ -306,9 +342,14 @@ class LayoutConfigurator(tk.Toplevel):
                    command=lambda: self.props["border_btn"].set("")).pack(side="left", padx=1)
         ttk.Button(frame, text="Werte übernehmen", command=self._apply_props).pack(fill="x", pady=6)
 
+        self._property_scroll_tag = f"PropertyScroll{id(self)}"
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_class(self._property_scroll_tag, sequence, self._on_property_mousewheel)
+        self._bind_property_scroll_widgets(body)
+        self.bind("<Destroy>", self._cleanup_property_scroll_bindings, add="+")
+
         for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
-                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm",
-                    "schluessel"):
+                    "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
             widget = self.props[key]
             widget.bind("<Return>", lambda e: self._apply_props())
             widget.bind("<FocusOut>", lambda e: self._apply_props())
@@ -319,22 +360,137 @@ class LayoutConfigurator(tk.Toplevel):
         for key in ("color_btn", "fill_btn", "border_btn"):
             self.props[key].configure(command=self._apply_props)
 
+    def _bind_property_scroll_widgets(self, widget: tk.Misc) -> None:
+        """Binde Mausradereignisse ausschließlich an den Eigenschaftenbereich."""
+        tags = widget.bindtags()
+        if self._property_scroll_tag not in tags:
+            widget.bindtags((self._property_scroll_tag, *tags))
+        for child in widget.winfo_children():
+            self._bind_property_scroll_widgets(child)
+
+    def _on_property_mousewheel(self, event) -> str:
+        delta = getattr(event, "delta", 0)
+        if delta:
+            units = -int(delta / 120) if abs(delta) >= 120 else (-1 if delta > 0 else 1)
+        elif getattr(event, "num", None) == 4:
+            units = -1
+        elif getattr(event, "num", None) == 5:
+            units = 1
+        else:
+            return "break"
+        self.property_canvas.yview_scroll(units, "units")
+        return "break"
+
+    def _cleanup_property_scroll_bindings(self, event=None) -> None:
+        if event is not None and event.widget is not self:
+            return
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.unbind_class(self._property_scroll_tag, sequence)
+
     def _field_values(self) -> tuple:
         values = list(DYNAMIC_FIELDS)
-        try:  # Spaltennamen der zuletzt gewählten Excel-Datei anbieten
-            from openpyxl import load_workbook
+        try:
+            from ..excel_parser import workbook_headers
 
             path = self.settings.get("last_excel_path", "")
-            if path and Path(path).is_file():
-                wb = load_workbook(str(path), read_only=True, data_only=True)
-                ws = wb.worksheets[0]
-                for cell in next(ws.iter_rows(min_row=1, max_row=1, values_only=True)):
-                    if cell:
-                        values.append(f"extras.{cell}")
-                wb.close()
+            if path:
+                values.extend(
+                    f"extras.{header}"
+                    for header in workbook_headers(path, self.settings.column_synonyms)
+                )
         except Exception:
             pass
-        return tuple(values)
+        return tuple(dict.fromkeys(values))
+
+    def _configured_permissions(self) -> list[dict[str, str]]:
+        """Nur vollständige Zuordnungen sind als Kreuz-Feld auswählbar."""
+        permissions: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for entry in self.settings.berechtigungen:
+            name = str(entry.get("name", "") or "").strip()
+            source = str(entry.get("spalte", "") or "").strip()
+            key = name.casefold()
+            if name and source and key not in seen:
+                permissions.append({"name": name, "spalte": source})
+                seen.add(key)
+        return permissions
+
+    def _kreuz_field_choices(self, element: LayoutElement) -> tuple[list[str], str, dict[str, str]]:
+        """Erstellt die Auswahl für ein Kreuz und übernimmt alte Layout-Bindungen."""
+        options = [STATIC_CROSS_FIELD_LABEL]
+        choice_map = {STATIC_CROSS_FIELD_LABEL: ""}
+        by_name: dict[str, str] = {}
+
+        def add_option(label: str, field: str) -> str:
+            display = label
+            if display in choice_map and choice_map[display] != field:
+                display = f"Berechtigung: {label}"
+            while display in choice_map and choice_map[display] != field:
+                display = f"{display} (alt)"
+            if display not in choice_map:
+                options.append(display)
+                choice_map[display] = field
+            return display
+
+        for entry in self._configured_permissions():
+            name = entry["name"]
+            display = add_option(name, f"berechtigungen.{name}")
+            by_name[name.casefold()] = display
+
+        field = str(element.field or "").strip()
+        selected = STATIC_CROSS_FIELD_LABEL
+        if field.startswith("berechtigungen."):
+            name = field.split(".", 1)[1].strip()
+            selected = by_name.get(name.casefold()) or add_option(name, field)
+        elif field in LEGACY_LIST_FIELDS:
+            name = str(element.extra.get("schluessel", "") or element.text).strip()
+            if name:
+                selected = by_name.get(name.casefold()) or add_option(
+                    name, f"berechtigungen.{name}")
+            else:
+                selected = add_option(f"Alte Zuordnung: {field}", field)
+        elif field.startswith("extras."):
+            source = field.split(".", 1)[1].strip()
+            matches = [
+                entry for entry in self._configured_permissions()
+                if norm_key(entry["spalte"]) == norm_key(source)
+            ]
+            if len(matches) == 1:
+                selected = by_name[matches[0]["name"].casefold()]
+            else:
+                selected = add_option(f"Excel-Spalte: {source}", field)
+        elif field:
+            selected = by_name.get(field.casefold()) or add_option(field, field)
+
+        return options, selected, choice_map
+
+    def _set_property_row_visible(self, key: str, visible: bool, *, before: str = "") -> None:
+        row = self.prop_rows[key]
+        if visible and not row.winfo_manager():
+            if before:
+                row.pack(fill="x", pady=1, before=self.prop_rows[before])
+            else:
+                row.pack(fill="x", pady=1)
+        elif not visible and row.winfo_manager():
+            row.pack_forget()
+
+    def _configure_element_field(self, element: LayoutElement) -> None:
+        field_widget = self.props["field"]
+        if element.type == "kreuz":
+            options, selected, self._cross_field_choice_map = self._kreuz_field_choices(element)
+            field_widget.configure(values=options, state="readonly")
+            field_widget.set(selected)
+            self.prop_labels["field"].configure(text="Berechtigung:")
+            self._set_property_row_visible("text", False)
+            self._set_property_row_visible(
+                "checked", selected == STATIC_CROSS_FIELD_LABEL, before="visible")
+        else:
+            self._cross_field_choice_map = {}
+            field_widget.configure(values=self._field_values(), state="normal")
+            field_widget.set(element.field)
+            self.prop_labels["field"].configure(text="Feld:")
+            self._set_property_row_visible("text", True, before="field")
+            self._set_property_row_visible("checked", False)
 
     # ------------------------------------------------------------------
     # Musterdaten für die Vorschau
@@ -350,8 +506,7 @@ class LayoutConfigurator(tk.Toplevel):
         except Exception:
             self._sample_photo = None
 
-    @staticmethod
-    def _sample_person() -> Person:
+    def _sample_person(self) -> Person:
         person = Person(nachname="Muster", vorname="Erika",
                         zugehoerigkeit="Musterbereich", personalnummer="P-12345")
         person.flex_items = ["Kraftfahrer", "Service",
@@ -361,6 +516,10 @@ class LayoutConfigurator(tk.Toplevel):
         person.extras = {"Tätigkeit": "Sachbearbeiterin",
                          "Eisenbahnbediensteter gem. § 64a EBO": "1",
                          "Presse": "0"}
+        person.berechtigungen = {
+            entry["name"]: index % 2 == 0
+            for index, entry in enumerate(self._configured_permissions())
+        }
         return person
 
     # ------------------------------------------------------------------
@@ -442,7 +601,18 @@ class LayoutConfigurator(tk.Toplevel):
         self.listbox.delete(0, "end")
         for e in self._elements():
             label = ELEMENT_LABELS.get(e.type, e.type)
-            detail = e.text or e.field or e.src or ""
+            if e.type == "kreuz":
+                field = str(e.field or "")
+                if field.startswith("berechtigungen."):
+                    detail = field.split(".", 1)[1]
+                elif field in LEGACY_LIST_FIELDS:
+                    detail = str(e.extra.get("schluessel", "") or e.text or field)
+                elif field.startswith("extras."):
+                    detail = f"Excel: {field.split('.', 1)[1]}"
+                else:
+                    detail = field or e.text or "statisch"
+            else:
+                detail = e.text or e.field or e.src or ""
             if len(detail) > 18:
                 detail = detail[:17] + "…"
             mark = "" if e.visible else " (verborgen)"
@@ -470,46 +640,48 @@ class LayoutConfigurator(tk.Toplevel):
         e = self.selected
         if e is None:
             return
-        self.props["type_label"].configure(text=ELEMENT_LABELS.get(e.type, e.type))
-        self.props["x"].delete(0, "end")
-        self.props["x"].insert(0, f"{e.x_mm:.1f}")
-        self.props["y"].delete(0, "end")
-        self.props["y"].insert(0, f"{e.y_mm:.1f}")
-        self.props["w"].delete(0, "end")
-        self.props["w"].insert(0, f"{e.w_mm:.1f}")
-        self.props["h"].delete(0, "end")
-        self.props["h"].insert(0, f"{e.h_mm:.1f}")
-        self.px_label.configure(
-            text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
-        self.props["text"].delete(0, "end")
-        self.props["text"].insert(0, e.text)
-        self.props["field"].set(e.field)
-        self.props["src"].delete(0, "end")
-        self.props["src"].insert(0, e.src)
-        self.props["font_family"].set(e.font_family)
-        self.props["font_size_pt"].delete(0, "end")
-        self.props["font_size_pt"].insert(0, f"{e.font_size_pt:.1f}")
-        self.props["bold_var"].set(e.bold)
-        self.props["italic_var"].set(e.italic)
-        self.props["color_btn"].set(e.color)
-        self.props["align"].set(e.align)
-        self.props["valign"].set(e.valign)
-        self.props["wrap_var"].set(e.wrap)
-        self.props["line_spacing"].delete(0, "end")
-        self.props["line_spacing"].insert(0, f"{e.line_spacing:.2f}")
-        self.props["padding_mm"].delete(0, "end")
-        self.props["padding_mm"].insert(0, f"{e.padding_mm:.1f}")
-        self.props["fill_btn"].set(e.fill)
-        self.props["border_btn"].set(e.border_color)
-        self.props["border_width_mm"].delete(0, "end")
-        self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
-        self.props["corner_radius_mm"].delete(0, "end")
-        self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
-        self.props["schluessel"].delete(0, "end")
-        self.props["schluessel"].insert(0, str(e.extra.get("schluessel", "")))
-        self.props["marke"].set(str(e.extra.get("marke", "kreuz")))
-        self.props["checked_var"].set(_ist_wahr(str(e.extra.get("checked", ""))))
-        self.props["visible_var"].set(e.visible)
+        self._loading_props = True
+        try:
+            self.props["type_label"].configure(text=ELEMENT_LABELS.get(e.type, e.type))
+            self.props["x"].delete(0, "end")
+            self.props["x"].insert(0, f"{e.x_mm:.1f}")
+            self.props["y"].delete(0, "end")
+            self.props["y"].insert(0, f"{e.y_mm:.1f}")
+            self.props["w"].delete(0, "end")
+            self.props["w"].insert(0, f"{e.w_mm:.1f}")
+            self.props["h"].delete(0, "end")
+            self.props["h"].insert(0, f"{e.h_mm:.1f}")
+            self.px_label.configure(
+                text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
+            self.props["text"].delete(0, "end")
+            self.props["text"].insert(0, e.text)
+            self._configure_element_field(e)
+            self.props["src"].delete(0, "end")
+            self.props["src"].insert(0, e.src)
+            self.props["font_family"].set(e.font_family)
+            self.props["font_size_pt"].delete(0, "end")
+            self.props["font_size_pt"].insert(0, f"{e.font_size_pt:.1f}")
+            self.props["bold_var"].set(e.bold)
+            self.props["italic_var"].set(e.italic)
+            self.props["color_btn"].set(e.color)
+            self.props["align"].set(e.align)
+            self.props["valign"].set(e.valign)
+            self.props["wrap_var"].set(e.wrap)
+            self.props["line_spacing"].delete(0, "end")
+            self.props["line_spacing"].insert(0, f"{e.line_spacing:.2f}")
+            self.props["padding_mm"].delete(0, "end")
+            self.props["padding_mm"].insert(0, f"{e.padding_mm:.1f}")
+            self.props["fill_btn"].set(e.fill)
+            self.props["border_btn"].set(e.border_color)
+            self.props["border_width_mm"].delete(0, "end")
+            self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
+            self.props["corner_radius_mm"].delete(0, "end")
+            self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
+            self.props["marke"].set(str(e.extra.get("marke", "kreuz")))
+            self.props["checked_var"].set(_ist_wahr(str(e.extra.get("checked", ""))))
+            self.props["visible_var"].set(e.visible)
+        finally:
+            self._loading_props = False
 
     @staticmethod
     def _f(widget, default: float = 0.0) -> float:
@@ -519,6 +691,8 @@ class LayoutConfigurator(tk.Toplevel):
             return default
 
     def _apply_props(self) -> None:
+        if self._loading_props:
+            return
         e = self.selected
         if e is None:
             return
@@ -527,8 +701,13 @@ class LayoutConfigurator(tk.Toplevel):
         e.y_mm = self._f(self.props["y"], e.y_mm)
         e.w_mm = self._f(self.props["w"], e.w_mm)
         e.h_mm = self._f(self.props["h"], e.h_mm)
-        e.text = self.props["text"].get()
-        e.field = self.props["field"].get()
+        if e.type != "kreuz":
+            e.text = self.props["text"].get()
+            e.field = self.props["field"].get()
+        else:
+            display = self.props["field"].get()
+            if display in self._cross_field_choice_map:
+                e.field = self._cross_field_choice_map[display]
         e.src = self.props["src"].get()
         e.font_family = self.props["font_family"].get() or e.font_family
         e.font_size_pt = self._f(self.props["font_size_pt"], e.font_size_pt)
@@ -544,18 +723,21 @@ class LayoutConfigurator(tk.Toplevel):
         e.border_color = self.props["border_btn"].get()
         e.border_width_mm = self._f(self.props["border_width_mm"], e.border_width_mm)
         e.corner_radius_mm = self._f(self.props["corner_radius_mm"], e.corner_radius_mm)
-        schluessel = self.props["schluessel"].get().strip()
-        if schluessel:
-            e.extra["schluessel"] = schluessel
-        else:
-            e.extra.pop("schluessel", None)
         marke = (self.props["marke"].get() or "kreuz").strip().casefold()
         if marke in ("kreuz", "haken", "punkt"):
             e.extra["marke"] = marke
-        if self.props["checked_var"].get():
-            e.extra["checked"] = True
-        else:
-            e.extra.pop("checked", None)
+        if e.type == "kreuz":
+            if e.field:
+                e.extra.pop("checked", None)
+                if e.field not in LEGACY_LIST_FIELDS:
+                    e.extra.pop("schluessel", None)
+            elif self.props["checked_var"].get():
+                e.extra["checked"] = True
+                e.extra.pop("schluessel", None)
+            else:
+                e.extra.pop("checked", None)
+                e.extra.pop("schluessel", None)
+            self._configure_element_field(e)
         e.visible = bool(self.props["visible_var"].get())
         self.px_label.configure(
             text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
@@ -874,6 +1056,9 @@ class LayoutConfigurator(tk.Toplevel):
     # Speichern / Schließen
     # ------------------------------------------------------------------
     def save(self) -> None:
+        # Übernehmen, was zuletzt in den Eigenschaften stand, auch wenn kein
+        # FocusOut-/Combobox-Ereignis vor dem Speichern angekommen ist.
+        self._apply_props()
         self.layout.name = self.name_var.get() or self.layout.name
         self._apply_card_size()
         self._apply_photo_window()

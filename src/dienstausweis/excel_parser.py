@@ -78,20 +78,17 @@ def _suche_extras(extras: dict, spalte: str) -> str:
 
 
 def wende_berechtigungen_an(person: Person, mapping) -> None:
-    """Wendet die Zuordnungstabelle 'Berechtigungen' auf eine Person an.
+    """Wertet die Einstellungs-Zuordnung Excel-Spalte → Berechtigung aus.
 
-    Pro Eintrag {'name', 'spalte', 'gesetzt', 'nicht_gesetzt'} entscheidet
-    der Wert der genannten Excel-Spalte, ob die Berechtigung gesetzt ist:
-    - 'nicht_gesetzt'-Werte schließen aus (höchste Priorität),
-    - sonst gilt 'gesetzt' (kommagetrennte Werteliste; leer = Standard
-      1/wahr/x/ja …),
-    - ist die Spalte leer/fehlend, gilt die Berechtigung als nicht gesetzt.
+    Pro Eintrag ``{'name', 'spalte', 'gesetzt', 'nicht_gesetzt'}`` entscheidet
+    der Zellwert der genannten Excel-Spalte über die Berechtigung. Werte aus
+    ``nicht_gesetzt`` haben Vorrang; eine leere ``gesetzt``-Liste verwendet
+    die üblichen Wahrheitswerte (1/wahr/x/ja …). Leere oder fehlende Zellen
+    gelten als nicht gesetzt.
 
-    Gesetzte Berechtigungen landen unter ihrem Namen in ``person.flex_items``
-    (der Liste, die die Kreuz-Elemente per Feld 'flex_items' auswerten).
-    Zusätzlich wird ``extras[<name>`` auf '1'/'0' gesetzt, sofern der Name
-    nicht selbst eine vorhandene Spalte ist – damit funktioniert auch die
-    direkte Bindung ``extras.<Name>``.
+    Das Ergebnis liegt eindeutig in ``person.berechtigungen``. Zusätzlich
+    bleiben ``flex_items`` und ``extras.<Name>`` als Kompatibilitätsspiegel
+    für ältere Layouts erhalten.
     """
     for eintrag in mapping or []:
         name = str(eintrag.get("name", "") or "").strip()
@@ -107,7 +104,18 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
             ist_gesetzt = wert in gesetzt
         else:
             ist_gesetzt = _is_truthy(wert)
-        if ist_gesetzt and name not in person.flex_items:
+
+        for existing_name in list(person.berechtigungen):
+            if str(existing_name).strip().casefold() == name.casefold():
+                del person.berechtigungen[existing_name]
+        person.berechtigungen[name] = ist_gesetzt
+
+        # Ältere Layouts verknüpfen Kreuze über flex_items/Extras.
+        person.flex_items[:] = [
+            item for item in person.flex_items
+            if str(item).strip().casefold() != name.casefold()
+        ]
+        if ist_gesetzt:
             person.flex_items.append(name)
         if name not in person.extras:
             person.extras[name] = "1" if ist_gesetzt else "0"
@@ -179,6 +187,56 @@ def _match_columns(headers: list[str], synonyms: dict[str, list[str]]) -> dict[s
                     used.add(idx)
                     break
     return mapping
+
+
+def workbook_headers(
+    path: str | Path,
+    synonyms: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """Liefert die erkannten Spaltenköpfe aller Arbeitsblätter.
+
+    Wie beim Parser wird unter den ersten fünf Zeilen die Kopfzeile mit den
+    meisten erkannten Personenspalten gewählt. Das hält die Auswahllisten in
+    Einstellungen und Layout-Konfigurator mit dem tatsächlichen Import in
+    Einklang (auch bei Titelzeilen und mehreren Blättern).
+    """
+    path = Path(path)
+    if not path.is_file():
+        return []
+    synonyms = synonyms or {
+        "nachname": ["nachname", "name", "familienname"],
+        "vorname": ["vorname", "firstname"],
+        "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung", "einsatzort"],
+        "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
+    }
+
+    wb = load_workbook(str(path), data_only=True, read_only=True)
+    headers: list[str] = []
+    seen: set[str] = set()
+    try:
+        for ws in wb.worksheets:
+            kandidaten: list[tuple[int, list[str]]] = []
+            for row in ws.iter_rows(values_only=True):
+                values = [_cell_str(cell) for cell in row]
+                if any(values):
+                    kandidaten.append((len(_match_columns(values, synonyms)), values))
+                    if len(kandidaten) == 5:
+                        break
+            if not kandidaten:
+                continue
+            # max() nimmt bei Gleichstand den ersten Eintrag – dieselbe
+            # Reihenfolge wie die Erkennung im Parser.
+            treffer, kopfzeile = max(kandidaten, key=lambda item: item[0])
+            if treffer == 0:
+                kopfzeile = kandidaten[0][1]
+            for value in kopfzeile:
+                key = value.strip().casefold()
+                if key and key not in seen:
+                    headers.append(value.strip())
+                    seen.add(key)
+    finally:
+        wb.close()
+    return headers
 
 
 def _detect_format(rows: list[tuple], person_cols: set[int]) -> tuple[str, str]:
@@ -292,11 +350,16 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 )
 
                 for idx, value in enumerate(row):
-                    if idx in person_cols or idx >= len(headers):
+                    if idx >= len(headers):
                         continue
                     header = headers[idx] or f"Spalte{idx + 1}"
                     cell = _cell_str(value)
-                    if not cell:
+                    if cell:
+                        # Auch erkannte Personenfelder aufbewahren. Eine
+                        # Berechtigung darf ausdrücklich aus jeder Excel-Spalte
+                        # stammen, nicht nur aus Zusatzspalten.
+                        person.extras[header] = cell
+                    if idx in person_cols or not cell:
                         continue
                     if sheet_format == "flex":
                         if _is_truthy(value):
@@ -313,8 +376,6 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                             person.kuerzel_klartext.append(
                                 abbr_labels.get(token.upper(), token)
                             )
-                    # Zusatzspalten immer merken (für benutzerdefinierte Felder)
-                    person.extras[header] = cell
 
                 # Berechtigungs-Zuordnungstabelle (Einstellungen) anwenden
                 if zuordnung:

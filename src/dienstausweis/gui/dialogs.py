@@ -382,18 +382,14 @@ class SettingsDialog(tk.Toplevel):
 
     # --- Berechtigungen -------------------------------------------------
     def _excel_spalten(self) -> tuple:
-        """Spaltenköpfe der zuletzt gewählten Mitarbeiter.xlsx (für Auswahlfelder)."""
+        """Erkannte Spaltenköpfe der zuletzt gewählten Mitarbeiter.xlsx."""
         try:
-            from openpyxl import load_workbook
+            from ..excel_parser import workbook_headers
 
             path = self.settings.get("last_excel_path", "")
             if not path or not Path(path).is_file():
                 return ()
-            wb = load_workbook(str(path), read_only=True, data_only=True)
-            ws = wb.worksheets[0]
-            kopf = next(ws.iter_rows(min_row=1, max_row=1, values_only=True))
-            wb.close()
-            return tuple(str(c) for c in kopf if c)
+            return tuple(workbook_headers(path, self.settings.column_synonyms))
         except Exception:
             return ()
 
@@ -402,10 +398,10 @@ class SettingsDialog(tk.Toplevel):
         frame = ttk.Frame(self.notebook)
         self.notebook.add(frame, text="  Berechtigungen  ")
         self._berecht_frame = frame
-        ttk.Label(frame, text="Hier legen Sie fest, aus welcher Excel-Spalte jede Berechtigung\n"
-                              "gelesen wird und welche Zellwerte sie als gesetzt bzw. nicht gesetzt\n"
-                              "markieren. Gesetzte Berechtigungen steuern die Kreuz-Elemente\n"
-                              "auf der Rückseite – pro Person passend zu ihren Daten.",
+        ttk.Label(frame, text="Legen Sie hier fest, aus welcher Excel-Spalte jede Berechtigung\n"
+                              "kommt und welche Zellwerte „gesetzt“ bzw. „nicht gesetzt“ bedeuten.\n"
+                              "Im Layout-Konfigurator wählen Sie anschließend die passende\n"
+                              "Berechtigung direkt für jedes Kreuz aus.",
                   wraplength=680).pack(anchor="w", padx=10, pady=(10, 4))
 
         tree_frame = ttk.Frame(frame)
@@ -446,6 +442,11 @@ class SettingsDialog(tk.Toplevel):
 
         source = self.settings.berechtigungen
 
+        def persist_permissions() -> None:
+            # ``source`` ist die Live-Liste aus AppSettings; dadurch bleibt
+            # die Änderung auch für bereits geöffnete Fenster sofort sichtbar.
+            self.settings.save()
+
         def refresh() -> None:
             tree.delete(*tree.get_children())
             for eintrag in source:
@@ -455,11 +456,17 @@ class SettingsDialog(tk.Toplevel):
 
         def add() -> None:
             name = var_name.get().strip()
-            if not name:
+            spalte = var_spalte.get().strip()
+            if not name or not spalte:
+                messagebox.showwarning(
+                    "Berechtigungen",
+                    "Bitte sowohl den Namen der Berechtigung als auch ihre Excel-Spalte angeben.",
+                    parent=self,
+                )
                 return
             eintrag = {
                 "name": name,
-                "spalte": var_spalte.get().strip(),
+                "spalte": spalte,
                 "gesetzt": var_gesetzt.get().strip(),
                 "nicht_gesetzt": var_nicht.get().strip(),
             }
@@ -469,6 +476,7 @@ class SettingsDialog(tk.Toplevel):
                     break
             else:
                 source.append(eintrag)
+            persist_permissions()
             refresh()
 
         def remove() -> None:
@@ -476,7 +484,8 @@ class SettingsDialog(tk.Toplevel):
                 werte = tree.item(item, "values")
                 name = str(werte[0])
                 source[:] = [b for b in source
-                             if str(b.get("name", "")).strip() != name]
+                             if str(b.get("name", "")).strip().casefold() != name.casefold()]
+            persist_permissions()
             refresh()
 
         def on_select(_event=None) -> None:
@@ -600,6 +609,7 @@ class SettingsDialog(tk.Toplevel):
     # --- Übernehmen / Zurücksetzen --------------------------------------
     def _apply(self) -> None:
         s = self.settings
+        s.data["berechtigungen"] = [dict(eintrag) for eintrag in s.berechtigungen]
         s.data["ui"] = self._collect_ui()
         s.data["sort_order"] = self.sort_var.get()
         try:

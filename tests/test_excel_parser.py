@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dienstausweis.excel_parser import _cell_str, norm_key, parse_workbook
+from dienstausweis.excel_parser import _cell_str, norm_key, parse_workbook, workbook_headers
 
 
 class TestHelfer:
@@ -128,6 +128,22 @@ class TestToleranzen:
         sheet = parse_workbook(path).sheets[0]
         assert sheet.persons[0].display_name == "Müller Anna"
 
+    def test_workbook_headers_nutzt_kopfzeilen_und_mehrere_blaetter(self, tmp_path, write_xlsx):
+        path = write_xlsx(tmp_path / "m.xlsx", {
+            "FLEX": [
+                ["Export vom Montag", None, None],
+                ["Nachname", "Vorname", "Status"],
+                ["Müller", "Anna", 1],
+            ],
+            "Länderbahn": [
+                ["Nachname", "Vorname", "Berechtigung"],
+                ["Schmidt", "Tobias", "KF"],
+            ],
+        })
+        assert workbook_headers(path) == [
+            "Nachname", "Vorname", "Status", "Berechtigung",
+        ]
+
     def test_zeilenangaben(self, tmp_path, write_xlsx):
         path = write_xlsx(tmp_path / "m.xlsx", {"Tabelle1": [
             ["Nachname", "Vorname"],
@@ -175,4 +191,5 @@ class TestToleranzen:
         ]})
         p = parse_workbook(path).sheets[0].persons[0]
         assert p.extras["Dienstgrad"] == "TA"
+        assert p.extras["Nachname"] == "Müller"
         assert p.field_value("extras.Dienstgrad") == "TA"

@@ -109,7 +109,7 @@ Berechtigung legen Sie fest:
 
 | Spalte | Bedeutung |
 |---|---|
-| **Berechtigung** | Name der Berechtigung (z. B. „Presse“) – genau so heißt später der **Schlüssel** des Kreuz-Elements. |
+| **Berechtigung** | Name der Berechtigung (z. B. „Presse“); genau dieser Name erscheint im Feld „Berechtigung“ des Layout-Konfigurators. |
 | **Excel-Spalte** | Die Spalte der Mitarbeiter.xlsx, aus der die Berechtigung gelesen wird. |
 | **Gesetzt-Werte** | Welche Zellwerte „gesetzt“ bedeuten – kommagetrennt, z. B. `1, x, ja`. Leer = Standard (`1/wahr/x/ja/✓ …`). |
 | **Nicht gesetzt-Werte** | Welche Zellwerte „nicht gesetzt“ bedeuten (z. B. `nein, 0`) – diese haben Vorrang. |
@@ -119,24 +119,25 @@ Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten
 „EBO64a“ oder „Notdienst Ril 423“ mit eigenen Wertelisten (z. B. „ja/nein“)
 zuverlässig – ohne dass die Kreuze „geraten“ werden.
 
-Der Zustand wird zusätzlich pro Kreuz-Element konfiguriert (Eigenschaften im
-Konfigurator):
+**Danach legen Sie im Layout fest, welche Berechtigung jedes Kreuz prüft.**
+Kreuz im Layout-Konfigurator auswählen und im Feld **„Berechtigung“** den
+passenden Namen aus der Liste wählen. Die Liste kommt direkt aus der
+Zuordnungstabelle in den Einstellungen. Ein separates Feld „Schlüssel“ oder
+die manuelle Auswahl von `flex_items` ist nicht mehr nötig. Das Kreuz folgt
+anschließend genau dem in den Einstellungen zugeordneten Excel-Wert.
 
 | Eigenschaft | Bedeutung |
 |---|---|
-| **Feld** | Datenquelle: `extras.<Spaltenname>` (z. B. eine 0/1-Spalte) – gesetzt bei 1/wahr/x/ja; oder `flex_items`, `kuerzel`, `kuerzel_klartext` – gesetzt, wenn der **Schlüssel** in der Liste der Person steht. **Leer** = statisches Kästchen. |
-| **Schlüssel** | Bei Listenfeldern der gesuchte Eintrag (Standard: der Text des Elements). Als Ersatz wird gleichnamig eine Extras-Spalte geprüft. |
-| **Standard** | Nur bei leerem Feld: Kästchen dauerhaft gesetzt. |
+| **Berechtigung** | Ordnet das Kreuz einer in den Einstellungen definierten Berechtigung zu. |
+| **Standard** | Nur bei „statisch“ (keine Berechtigung ausgewählt): Kästchen dauerhaft setzen. |
 | **Marke** | `kreuz`, `haken` oder `punkt`. |
 | Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
 
-Das Beispiel `examples/layout_vlexx.json` hat links neben jeder Berechtigung
-ein Kästchen, gebunden an `flex_items` mit dem jeweiligen Schlüssel. Wird eine
-Berechtigung über die Zuordnungstabelle (Einstellungen → „Berechtigungen“)
-gelesen, trägt sie genau diesen Namen in `flex_items` ein – das Beispiel
-funktioniert dann ohne weitere Anpassung. Wer eine feste Excel-Spalte binden
-möchte, nimmt `extras.<Spaltenname>` – die Spaltennamen der zuletzt
-gewählten Mitarbeiter.xlsx werden im Auswahlfeld direkt angeboten.
+Das Beispiel `examples/layout_vlexx.json` verwendet dieselbe Zuordnung:
+Jedes Kästchen ist direkt an den Namen der Berechtigung gebunden. Ältere
+Layouts mit Schlüssel-/Listenfeld-Bindung und direkte `extras.<Spalte>`-
+Bindungen bleiben weiterhin lesbar; neue Kreuze wählen Sie am einfachsten über
+die Berechtigungsliste aus den Einstellungen.
 
 ### Zeilenumbruch
 

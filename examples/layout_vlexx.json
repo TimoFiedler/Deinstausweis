@@ -418,7 +418,7 @@
         "h_mm": 3.0,
         "visible": true,
         "text": "Eisenbahnbediensteter gem. § 64a EBO",
-        "field": "flex_items",
+        "field": "berechtigungen.Eisenbahnbediensteter gem. § 64a EBO",
         "src": "",
         "font_family": "DejaVu Sans",
         "font_size_pt": 8.0,
@@ -435,7 +435,6 @@
         "border_width_mm": 0.3,
         "corner_radius_mm": 0.0,
         "extra": {
-          "schluessel": "Eisenbahnbediensteter gem. § 64a EBO",
           "marke": "kreuz"
         }
       },
@@ -448,7 +447,7 @@
         "h_mm": 3.0,
         "visible": true,
         "text": "Berechtigung zum Aufenthalt im Führraum",
-        "field": "flex_items",
+        "field": "berechtigungen.Berechtigung zum Aufenthalt im Führraum",
         "src": "",
         "font_family": "DejaVu Sans",
         "font_size_pt": 8.0,
@@ -465,7 +464,6 @@
         "border_width_mm": 0.3,
         "corner_radius_mm": 0.0,
         "extra": {
-          "schluessel": "Berechtigung zum Aufenthalt im Führraum",
           "marke": "kreuz"
         }
       },
@@ -478,7 +476,7 @@
         "h_mm": 3.0,
         "visible": true,
         "text": "Berechtigung zur Durchführung von Begleitfahrten",
-        "field": "flex_items",
+        "field": "berechtigungen.Berechtigung zur Durchführung von Begleitfahrten",
         "src": "",
         "font_family": "DejaVu Sans",
         "font_size_pt": 8.0,
@@ -495,7 +493,6 @@
         "border_width_mm": 0.3,
         "corner_radius_mm": 0.0,
         "extra": {
-          "schluessel": "Berechtigung zur Durchführung von Begleitfahrten",
           "marke": "kreuz"
         }
       },
@@ -508,7 +505,7 @@
         "h_mm": 3.0,
         "visible": true,
         "text": "EVU-Notdienst gem. Ril 423/BUVO-NE",
-        "field": "flex_items",
+        "field": "berechtigungen.EVU-Notdienst gem. Ril 423/BUVO-NE",
         "src": "",
         "font_family": "DejaVu Sans",
         "font_size_pt": 8.0,
@@ -525,7 +522,6 @@
         "border_width_mm": 0.3,
         "corner_radius_mm": 0.0,
         "extra": {
-          "schluessel": "EVU-Notdienst gem. Ril 423/BUVO-NE",
           "marke": "kreuz"
         }
       },
@@ -538,7 +534,7 @@
         "h_mm": 3.0,
         "visible": true,
         "text": "Berechtigung erhöhtes Beförderungsentgelt zu erheben",
-        "field": "flex_items",
+        "field": "berechtigungen.Berechtigung erhöhtes Beförderungsentgelt zu erheben",
         "src": "",
         "font_family": "DejaVu Sans",
         "font_size_pt": 8.0,
@@ -555,7 +551,6 @@
         "border_width_mm": 0.3,
         "corner_radius_mm": 0.0,
         "extra": {
-          "schluessel": "Berechtigung erhöhtes Beförderungsentgelt zu erheben",
           "marke": "kreuz"
         }
       },
@@ -568,7 +563,7 @@
         "h_mm": 3.0,
         "visible": true,
         "text": "Presse",
-        "field": "flex_items",
+        "field": "berechtigungen.Presse",
         "src": "",
         "font_family": "DejaVu Sans",
         "font_size_pt": 8.0,
@@ -585,7 +580,6 @@
         "border_width_mm": 0.3,
         "corner_radius_mm": 0.0,
         "extra": {
-          "schluessel": "Presse",
           "marke": "kreuz"
         }
       },

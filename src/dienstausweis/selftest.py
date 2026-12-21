@@ -611,14 +611,14 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         person_b = sheet.persons[1]
         person_b.extras["Berechtigung"] = "nein"
         wende_berechtigungen_an(person_b, mapping)
-        if "Zugeordnet" not in person_a.flex_items:
+        if person_a.berechtigungen.get("Zugeordnet") is not True:
             raise AssertionError("Zuordnung: gesetzte Berechtigung nicht übernommen")
-        if "Zugeordnet" in person_b.flex_items:
+        if person_b.berechtigungen.get("Zugeordnet") is not False:
             raise AssertionError("Zuordnung: 'nicht gesetzt' wurde ignoriert")
         lay = create_default_profile("Zuordnung").active_layout()
         lay.back_elements.append(LayoutElement(
             type="kreuz", x_mm=10, y_mm=10, w_mm=3, h_mm=3,
-            field="flex_items", extra={"schluessel": "Zugeordnet"}))
+            field="berechtigungen.Zugeordnet"))
         an = render_side(lay, "back", person_a, None, dpi=150)
         aus = render_side(lay, "back", person_b, None, dpi=150)
         if an.tobytes() == aus.tobytes():
