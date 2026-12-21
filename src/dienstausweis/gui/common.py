@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import queue
+import threading
 import tkinter as tk
 from tkinter import colorchooser, ttk
 
@@ -38,6 +40,37 @@ def enable_dnd(widget: tk.Misc, on_paths) -> None:
         widget.dnd_bind("<<Drop>>", _handler)
     except Exception:
         pass
+
+
+def run_in_background(widget: tk.Misc, func, on_done) -> None:
+    """Führt ``func`` im Thread aus und ruft ``on_done(ergebnis, fehler)`` im Tk-Thread.
+
+    Der Thread selbst ruft nie Tk auf; ist ``widget`` inzwischen geschlossen,
+    wird das Ergebnis verworfen.
+    """
+    box: queue.Queue = queue.Queue(maxsize=1)
+    root = widget._root()
+
+    def work() -> None:
+        try:
+            box.put((func(), None))
+        except Exception as exc:
+            box.put((None, exc))
+
+    def poll() -> None:
+        try:
+            if not widget.winfo_exists():
+                return
+            result, error = box.get_nowait()
+        except queue.Empty:
+            root.after(40, poll)
+            return
+        except tk.TclError:
+            return
+        on_done(result, error)
+
+    threading.Thread(target=work, daemon=True).start()
+    root.after(10, poll)
 
 
 def fmt_mm(value: float) -> str:

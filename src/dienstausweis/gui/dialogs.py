@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
-import threading
 import tkinter as tk
 import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .common import ColorButton
-from .theme import PRESETS, resolve_ui
+from ..logging_setup import get_logger
+from .common import ColorButton, run_in_background
+from .theme import PRESETS, resolve_ui, system_high_contrast_ui
 
 # Einträge des Seitenmenüs in den Einstellungen (Reihenfolge = Anzeige).
 SETTINGS_TABS = ("Allgemein", "Logo", "Spaltenzuordnung", "Berechtigungen",
                  "Ausgabe", "Log")
+
+
+def _lesefehler(fehler: Exception) -> str:
+    if isinstance(fehler, FileNotFoundError):
+        return "Die Datei wurde nicht gefunden. Bitte über „Datei wählen“ neu auswählen."
+    if isinstance(fehler, PermissionError):
+        return "Kein Lesezugriff. Datei in Excel schließen oder Rechte prüfen, dann „Aktualisieren“."
+    return f"Die Datei konnte nicht gelesen werden: {fehler}"
 
 
 class SettingsDialog(tk.Toplevel):
@@ -47,6 +55,9 @@ class SettingsDialog(tk.Toplevel):
         self._seiten: dict[str, ttk.Frame] = {}
         self._menuepunkte: dict[str, tk.Label] = {}
         self._aktive_seite = ""
+        self._vorschau_angefordert = False
+        self._vorschau_laedt = False
+        self._vorschau_auftrag = 0
 
         self._build_general()
         self._build_logo()
@@ -107,6 +118,9 @@ class SettingsDialog(tk.Toplevel):
                       ).pack(anchor="w", pady=(2, 6))
 
     def _zeige_seite(self, name: str) -> None:
+        # Excel erst lesen, wenn die Seite wirklich gebraucht wird.
+        if name == "Berechtigungen" and not self._vorschau_angefordert:
+            self._vorschau_laden()
         for seite in self._seiten.values():
             seite.pack_forget()
         if name in self._seiten:
@@ -380,18 +394,6 @@ class SettingsDialog(tk.Toplevel):
             ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True)
 
     # --- Berechtigungen (mit Excel-Live-Vorschau) -----------------------
-    def _excel_spalten(self) -> tuple:
-        """Erkannte Spaltenköpfe aller Blätter (auch nach Titelzeilen)."""
-        try:
-            from ..excel_parser import workbook_headers
-
-            path = self.settings.get("last_excel_path", "")
-            if not path:
-                return ()
-            return tuple(workbook_headers(path, self.settings.column_synonyms))
-        except Exception:
-            return ()
-
     def _build_berechtigungen(self) -> None:
         """Zuordnungstabelle mit Excel-Live-Vorschau (Spalten/Werte auswählen)."""
         frame = self._neue_seite(
@@ -496,7 +498,7 @@ class SettingsDialog(tk.Toplevel):
         ttk.Button(toolbar, text="Datei wählen …",
                    command=self._vorschau_datei).pack(side="left")
         ttk.Button(toolbar, text="Aktualisieren",
-                   command=self._vorschau_aktualisieren).pack(side="left", padx=4)
+                   command=self._vorschau_laden).pack(side="left", padx=4)
         ttk.Label(toolbar, text="Blatt:").pack(side="left", padx=(10, 2))
         self._blatt_var = tk.StringVar()
         self._blatt_box = ttk.Combobox(toolbar, textvariable=self._blatt_var,
@@ -556,7 +558,6 @@ class SettingsDialog(tk.Toplevel):
         self._berecht_refresh = refresh
         self._vorschau_blaetter = []
         self._vorschau_pfad = ""
-        self._vorschau_laden()
         refresh()
 
     # --- Berechtigungen: Datenzugriff ----------------------------------
@@ -618,22 +619,41 @@ class SettingsDialog(tk.Toplevel):
             self._vorschau_laden()
 
     def _vorschau_laden(self, pfad: str = "") -> None:
+        """Liest die Excel-Datei im Hintergrund (Netzlaufwerk, große Blätter)."""
         from ..excel_parser import lese_vorschau
 
         pfad = pfad or str(self.settings.get("last_excel_path", "") or "")
+        self._vorschau_angefordert = True
+        self._vorschau_auftrag += 1
+        auftrag = self._vorschau_auftrag
         self._vorschau_blaetter = []
         self._vorschau_pfad = ""
-        if pfad and Path(pfad).is_file():
-            try:
-                self._vorschau_blaetter = lese_vorschau(pfad)
-                self._vorschau_pfad = pfad
-            except Exception:
-                self._vorschau_blaetter = []
-        namen = [b[0] for b in self._vorschau_blaetter]
-        self._blatt_box.configure(values=namen)
-        if namen:
-            self._blatt_var.set(namen[0])
+        self._blatt_box.configure(values=[])
+        self._blatt_var.set("")
         self._vorschau_aktualisieren()
+        if not pfad:
+            return
+        self._vorschau_laedt = True
+        self._vorschau_info.configure(text="Excel-Datei wird geladen …")
+
+        def lesen():
+            return lese_vorschau(pfad)
+
+        def fertig(blaetter, fehler) -> None:
+            if auftrag != self._vorschau_auftrag:
+                return   # inzwischen wurde eine andere Datei gewählt
+            self._vorschau_laedt = False
+            if fehler is None:
+                self._vorschau_blaetter, self._vorschau_pfad = blaetter, pfad
+                namen = [b[0] for b in blaetter]
+                self._blatt_box.configure(values=namen)
+                self._blatt_var.set(namen[0] if namen else "")
+            self._vorschau_aktualisieren()
+            if fehler is not None:
+                self._vorschau_info.configure(text="Excel-Datei nicht lesbar")
+                self._ergebnis_label.configure(text=_lesefehler(fehler))
+
+        run_in_background(self, lesen, fertig)
 
     def _vorschau_daten(self) -> tuple[list[str], list[list[str]]]:
         for name, kopf, zeilen in self._vorschau_blaetter:
@@ -689,7 +709,7 @@ class SettingsDialog(tk.Toplevel):
                 text="Links eine Berechtigung auswählen – die Spalte „✓“ zeigt, wer sie hat.")
 
         # Spaltenauswahl an die Vorschau anpassen
-        angebot = sorted({str(k) for k in kopf if k} | {str(c) for c in self._excel_spalten() if c})
+        angebot = sorted({str(k) for _n, spalten, _z in self._vorschau_blaetter for k in spalten if k})
         self._berecht_spalten_box.configure(values=angebot)
         self._werte_fuellen()
 
@@ -854,7 +874,8 @@ class SettingsDialog(tk.Toplevel):
     def _apply(self) -> None:
         s = self.settings
         s.data["berechtigungen"] = [dict(eintrag) for eintrag in s.berechtigungen]
-        s.data["ui"] = self._collect_ui()
+        if not system_high_contrast_ui():   # Systemfarben nicht dauerhaft übernehmen
+            s.data["ui"] = self._collect_ui()
         s.data["sort_order"] = self.sort_var.get()
         try:
             s.data["matching_threshold"] = float(self.threshold_var.get().replace(",", "."))
@@ -909,14 +930,22 @@ class SettingsDialog(tk.Toplevel):
             self.settings.reset_to_defaults()
             if self._theme_cb:
                 self._theme_cb()
-            self.close()
+            self.destroy()   # NICHT close(): das schriebe die alten Werte zurück
 
     def close(self) -> None:
         try:
             self._apply()
-        except Exception:
-            pass
+            if not self.settings.save():
+                raise OSError("Die Datei settings.json ist nicht beschreibbar.")
+        except Exception as exc:
+            get_logger().error("Einstellungen nicht gespeichert: %s\n%s",
+                               exc, traceback.format_exc())
+            messagebox.showerror(
+                "Einstellungen", f"Die Einstellungen konnten nicht gespeichert werden:\n{exc}",
+                parent=self)
         self.destroy()
+        if self._theme_cb:
+            self._theme_cb()
 
 
 class SelfTestDialog(tk.Toplevel):
@@ -956,17 +985,17 @@ class SelfTestDialog(tk.Toplevel):
         self.text.delete("1.0", "end")
         self.text.insert("end", "Self-Test läuft, bitte warten …\n")
 
-        def work() -> None:
-            try:
-                from ..selftest import run_selftest
+        def work() -> str:
+            from ..selftest import run_selftest
 
-                report = run_selftest()
-                text = report.to_text()
-            except Exception:
-                text = "Self-Test abgebrochen:\n" + traceback.format_exc()
-            self.after(0, lambda: self._done(text))
+            return run_selftest().to_text()
 
-        threading.Thread(target=work, daemon=True).start()
+        def fertig(text, fehler) -> None:
+            if fehler is not None:
+                text = "Self-Test abgebrochen:\n" + "".join(traceback.format_exception(fehler))
+            self._done(text)
+
+        run_in_background(self, work, fertig)
 
     def _done(self, text: str) -> None:
         self._report_text = text

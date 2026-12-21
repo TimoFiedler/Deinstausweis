@@ -164,6 +164,37 @@ def spaltenwerte(zeilen, idx: int) -> list[tuple[str, int]]:
     return sorted(zaehler.items(), key=lambda kv: (-kv[1], kv[0].casefold()))
 
 
+# Excel meldet auch nur *formatierte* Zellen als benutzt – eine einzige davon am
+# Blattende bedeutet Millionen leerer Zeilen mit 16.384 Spalten. Deshalb wird
+# begrenzt und gestreamt gelesen.
+MAX_SPALTEN = 512
+MAX_LEERZEILEN = 5000
+
+
+def _zeilen_mit_inhalt(ws):
+    """Liefert nur Zeilen mit Inhalt, leere Spalten am Ende abgeschnitten."""
+    breite = min(ws.max_column or MAX_SPALTEN, MAX_SPALTEN)
+    leer = 0
+    for row in ws.iter_rows(values_only=True, max_col=breite):
+        ende = len(row)
+        while ende and (row[ende - 1] is None or not _cell_str(row[ende - 1])):
+            ende -= 1
+        if not ende:
+            leer += 1
+            if leer >= MAX_LEERZEILEN:
+                return
+            continue
+        leer = 0
+        yield tuple(row[:ende])
+
+
+def _lies_blatt(ws) -> list[tuple]:
+    """Alle Zeilen mit Inhalt, auf die tatsächlich belegte Breite aufgefüllt."""
+    rows = list(_zeilen_mit_inhalt(ws))
+    breite = max(map(len, rows), default=0)
+    return [row + (None,) * (breite - len(row)) for row in rows]
+
+
 def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
     """Excel-Datei für die Live-Vorschau: [(Blattname, Kopf, Zeilen), …].
 
@@ -184,8 +215,7 @@ def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
     blaetter: list[tuple[str, list[str], list[list[str]]]] = []
     try:
         for ws in wb.worksheets:
-            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
-            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            rows = _lies_blatt(ws)
             if not rows:
                 continue
             header_idx, best = 0, 0
@@ -290,12 +320,11 @@ def workbook_headers(
     try:
         for ws in wb.worksheets:
             candidates: list[tuple[int, list[str]]] = []
-            for row in ws.iter_rows(values_only=True):
+            for row in _zeilen_mit_inhalt(ws):
                 values = [_cell_str(cell) for cell in row]
-                if any(values):
-                    candidates.append((len(_match_columns(values, synonyms)), values))
-                    if len(candidates) == 5:
-                        break
+                candidates.append((len(_match_columns(values, synonyms)), values))
+                if len(candidates) == 5:
+                    break
             if not candidates:
                 continue
             hits, header = max(candidates, key=lambda item: item[0])
@@ -363,8 +392,7 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
             if getattr(ws, "sheet_state", "visible") != "visible":
                 sheet_warnings.append(
                     f"Blatt '{ws.title}' ist ausgeblendet – wird trotzdem verwendet.")
-            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
-            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            rows = _lies_blatt(ws)
             if not rows:
                 continue
 

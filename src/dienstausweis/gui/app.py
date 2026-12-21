@@ -979,6 +979,27 @@ class MainWindow:
 # Einstieg
 # ---------------------------------------------------------------------------
 
+def install_error_handler(root: tk.Tk) -> None:
+    """Unerwartete Fehler sichtbar machen (die Konsole der EXE ist ausgeblendet)."""
+    offen = [False]
+
+    def melden(exc_type, exc, tb) -> None:
+        get_logger().error("Unerwarteter Fehler: %s",
+                           "".join(traceback.format_exception(exc_type, exc, tb)))
+        if offen[0]:
+            return
+        offen[0] = True
+        try:
+            parent = root.grab_current() or root
+            messagebox.showerror(
+                APP_TITLE, f"Unerwarteter Fehler:\n{exc}\n\nDetails stehen im Protokoll.",
+                parent=parent)
+        finally:
+            offen[0] = False
+
+    root.report_callback_exception = melden
+
+
 def run_app() -> None:
     setup_logging("INFO")
     from .dpi import enable_windows_dpi_awareness
@@ -990,6 +1011,7 @@ def run_app() -> None:
         root = TkinterDnD.Tk()
     except Exception:
         root = tk.Tk()
+    install_error_handler(root)
     settings = AppSettings()
     MainWindow(root, settings)
     root.mainloop()
@@ -1009,6 +1031,10 @@ def gui_smoke() -> int:
         except Exception:
             root = tk.Tk()
         root.withdraw()
+        # Fehler in Tk-Callbacks würden sonst nur ausgegeben und übersehen.
+        callback_fehler: list[str] = []
+        root.report_callback_exception = lambda *exc: callback_fehler.append(
+            "".join(traceback.format_exception(*exc)))
         settings = AppSettings()
         win = MainWindow(root, settings)
         root.update()
@@ -1095,7 +1121,12 @@ def gui_smoke() -> int:
         wb.save(str(probe))
         dlg.settings.data["last_excel_path"] = str(probe)
         dlg._vorschau_laden()
-        root.update()
+        ende = time.time() + 30
+        while dlg._vorschau_laedt and time.time() < ende:
+            root.update()
+            time.sleep(0.02)
+        if not dlg._vorschau_tree.get_children():
+            raise AssertionError("Excel-Vorschau wurde nicht geladen")
         dlg.settings.berechtigungen.append({"name": "Smoke-Test", "spalte": "EBO64a",
                                             "gesetzt": "1", "nicht_gesetzt": ""})
         dlg._berecht_refresh()
@@ -1209,6 +1240,9 @@ def gui_smoke() -> int:
             pass
 
         root.destroy()
+        if callback_fehler:
+            print("\n".join(callback_fehler))
+            return 1
         print("GUI-Smoke: Hauptfenster, Konfigurator, Einstellungen, Self-Test, "
               "Vorschau – hell, dunkel und simuliert 150 % ok.")
         return 0
