@@ -16,7 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
   Die Berechtigungswerte werden explizit pro Person gespeichert und bleiben
   zusätzlich für ältere Layouts kompatibel.
 
-## [Unveröffentlicht]
+## [1.11.0] – 2026-12-21
 
 ### Behoben
 - **Einstellungen frieren ein oder stürzen ab**: Excel-Dateien mit nur formatierten,
