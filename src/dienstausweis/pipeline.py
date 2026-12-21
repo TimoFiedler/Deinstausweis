@@ -15,9 +15,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import matching, pdfout
+from . import matching, paths, pdfout
 from . import status as status_mod
-from .excel_parser import parse_workbook
+from .excel_parser import norm_key, parse_workbook
 from .models import CardLayout, GenerationResult, Person, PersonRecord
 from .photo import process_photo
 from .rendering import mm_to_px, photo_window_of, render_side
@@ -49,6 +49,22 @@ def _collect_photos(input_dir: Path, formats: list[str], recursive: bool) -> lis
 def _person_label(person: Person) -> str:
     """Neutraler Personen-Bezeichner für Logs (keine Namen – Datenschutz)."""
     return f"Person (Blatt '{person.sheet}', Zeile {person.row})"
+
+
+def _verwaiste_berechtigungen(layout: CardLayout, settings, headers: list[str]) -> list[str]:
+    """Kreuze, deren Berechtigung umbenannt oder gelöscht wurde."""
+    bekannt = {norm_key(e.get("name", "")) for e in settings.berechtigungen
+               if str(e.get("spalte", "") or "").strip()}
+    bekannt |= {norm_key(h) for h in headers}
+    fehlend = []
+    for element in layout.front_elements + layout.back_elements:
+        feld = str(element.field or "")
+        if element.type != "kreuz" or not element.visible or not feld.startswith("berechtigungen."):
+            continue
+        name = feld.split(".", 1)[1].strip()
+        if norm_key(name) not in bekannt and name not in fehlend:
+            fehlend.append(name)
+    return fehlend
 
 
 def run_generation(
@@ -91,13 +107,24 @@ def run_generation(
     input_dir, excel_path = Path(input_dir), Path(excel_path)
     out_cfg = settings.output
     target_dir = Path(out_cfg.get("target_dir") or output_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
+    # Rechte und Dateisperren VOR der (langen) Verarbeitung prüfen.
+    ausgaben = [out_cfg.get("front_filename", "Front.pdf"), out_cfg.get("back_filename", "Back.pdf")]
+    if out_cfg.get("combined_pdf"):
+        ausgaben.append(out_cfg.get("combined_filename", "Kombiniert.pdf"))
+    if out_cfg.get("auto_status_csv", True):
+        ausgaben.append(out_cfg.get("status_filename", "Status.csv"))
+    problem = paths.check_writable(target_dir, ausgaben)
+    if problem:
+        result.errors.append(problem)
+        log.error("%s", problem)
+        return result
 
     # --- 1) Mitarbeiter.xlsx einlesen ---------------------------------
     try:
         workbook = parse_workbook(excel_path, settings)
     except Exception as exc:
-        result.errors.append(f"Mitarbeiter-Datei konnte nicht gelesen werden: {exc}")
+        grund = paths.access_error_text(exc) if isinstance(exc, PermissionError) else exc
+        result.errors.append(f"Mitarbeiter-Datei konnte nicht gelesen werden: {grund}")
         log.error("Excel-Parsing fehlgeschlagen: %s", exc)
         return result
 
@@ -111,6 +138,11 @@ def run_generation(
         log.warning("%s", warning)
 
     persons = sheet.persons
+    for name in _verwaiste_berechtigungen(layout, settings, sheet.headers):
+        msg = (f"Layout verweist auf die Berechtigung '{name}', die es weder in den "
+               "Einstellungen noch als Excel-Spalte gibt – das Kreuz bleibt leer.")
+        result.warnings.append(msg)
+        log.warning("%s", msg)
     log.info("Blatt '%s' (%s): %d Personen gelesen.", sheet.name, sheet.format, len(persons))
     if layout.back_format not in ("auto", sheet.format):
         msg = (f"Layout erwartet '{layout.back_format}', Blatt liefert "
@@ -283,60 +315,65 @@ def run_generation(
 
     progress(total, total, "PDFs werden erzeugt …")
 
-    # --- 5) PDF-Ausgabe ----------------------------------------------
-    card_w, card_h = float(layout.card.get("width_mm", 85.6)), float(layout.card.get("height_mm", 53.98))
+    try:
+        # --- 5) PDF-Ausgabe ----------------------------------------------
+        card_w, card_h = float(layout.card.get("width_mm", 85.6)), float(layout.card.get("height_mm", 53.98))
 
-    if result.records:
-        front_pages = pdfout.build_pages(front_images, out_cfg, card_w, card_h)
-        back_pages = pdfout.build_pages(back_images, out_cfg, card_w, card_h)
-        back_pages = pdfout.apply_duplex(back_pages, out_cfg.get("mirror_back", "none"))
+        if result.records:
+            front_pages = pdfout.build_pages(front_images, out_cfg, card_w, card_h)
+            back_pages = pdfout.build_pages(back_images, out_cfg, card_w, card_h)
+            back_pages = pdfout.apply_duplex(back_pages, out_cfg.get("mirror_back", "none"))
 
-        front_pdf = pdfout.save_pdf(front_pages, target_dir / out_cfg.get("front_filename", "Front.pdf"), dpi)
-        back_pdf = pdfout.save_pdf(back_pages, target_dir / out_cfg.get("back_filename", "Back.pdf"), dpi)
-        result.output_files += [front_pdf, back_pdf]
-        log.info("Front.pdf (%d Seiten) und Back.pdf (%d Seiten) geschrieben.",
-                 len(front_pages), len(back_pages))
-        if len(front_pages) != len(back_pages):
-            msg = "Front und Back haben unterschiedliche Seitenzahlen!"
-            result.errors.append(msg)
-            log.error("%s", msg)
+            front_pdf = pdfout.save_pdf(front_pages, target_dir / out_cfg.get("front_filename", "Front.pdf"), dpi)
+            back_pdf = pdfout.save_pdf(back_pages, target_dir / out_cfg.get("back_filename", "Back.pdf"), dpi)
+            result.output_files += [front_pdf, back_pdf]
+            log.info("Front.pdf (%d Seiten) und Back.pdf (%d Seiten) geschrieben.",
+                     len(front_pages), len(back_pages))
+            if len(front_pages) != len(back_pages):
+                msg = "Front und Back haben unterschiedliche Seitenzahlen!"
+                result.errors.append(msg)
+                log.error("%s", msg)
 
-        # Kombiniertes PDF (abwechselnd)
-        if out_cfg.get("combined_pdf"):
-            combined = []
-            for i in range(max(len(front_pages), len(back_pages))):
-                if i < len(front_pages):
-                    combined.append(front_pages[i])
-                if i < len(back_pages):
-                    combined.append(back_pages[i])
-            path = pdfout.save_pdf(combined, target_dir / out_cfg.get("combined_filename", "Kombiniert.pdf"), dpi)
-            result.output_files.append(path)
-            log.info("Kombiniertes PDF: %d Seiten.", len(combined))
+            # Kombiniertes PDF (abwechselnd)
+            if out_cfg.get("combined_pdf"):
+                combined = []
+                for i in range(max(len(front_pages), len(back_pages))):
+                    if i < len(front_pages):
+                        combined.append(front_pages[i])
+                    if i < len(back_pages):
+                        combined.append(back_pages[i])
+                path = pdfout.save_pdf(combined, target_dir / out_cfg.get("combined_filename", "Kombiniert.pdf"), dpi)
+                result.output_files.append(path)
+                log.info("Kombiniertes PDF: %d Seiten.", len(combined))
 
-        # Einzeldateien pro Person
-        if out_cfg.get("single_files"):
-            fmt = str(out_cfg.get("single_format", "pdf")).lower()
-            for rec, fimg, bimg in zip(result.records, front_images, back_images, strict=True):
-                for side, img in (("front", fimg), ("back", bimg)):
-                    name = pdfout.single_file_name(rec.person, side, fmt)
-                    single_path = target_dir / name
-                    if fmt == "png":
-                        img.save(str(single_path), "PNG")
-                    else:
-                        pdfout.save_pdf([img], single_path, dpi)
-                    if side == "front":
-                        rec.front_path = str(single_path)
-                    else:
-                        rec.back_path = str(single_path)
-                    result.output_files.append(str(single_path))
-            log.info("%d Einzeldateien erzeugt.", 2 * len(result.records))
+            # Einzeldateien pro Person
+            if out_cfg.get("single_files"):
+                fmt = str(out_cfg.get("single_format", "pdf")).lower()
+                for rec, fimg, bimg in zip(result.records, front_images, back_images, strict=True):
+                    for side, img in (("front", fimg), ("back", bimg)):
+                        name = pdfout.single_file_name(rec.person, side, fmt)
+                        single_path = target_dir / name
+                        if fmt == "png":
+                            img.save(str(single_path), "PNG")
+                        else:
+                            pdfout.save_pdf([img], single_path, dpi)
+                        if side == "front":
+                            rec.front_path = str(single_path)
+                        else:
+                            rec.back_path = str(single_path)
+                        result.output_files.append(str(single_path))
+                log.info("%d Einzeldateien erzeugt.", 2 * len(result.records))
 
-    # --- 6) Status ----------------------------------------------------
-    if out_cfg.get("auto_status_csv", True):
-        rows = status_mod.build_status_rows(result)
-        csv_path = status_mod.export_csv(rows, target_dir / out_cfg.get("status_filename", "Status.csv"))
-        result.output_files.append(csv_path)
-        log.info("Status-CSV geschrieben: %s", Path(csv_path).name)
+        # --- 6) Status ----------------------------------------------------
+        if out_cfg.get("auto_status_csv", True):
+            rows = status_mod.build_status_rows(result)
+            csv_path = status_mod.export_csv(rows, target_dir / out_cfg.get("status_filename", "Status.csv"))
+            result.output_files.append(csv_path)
+            log.info("Status-CSV geschrieben: %s", Path(csv_path).name)
+    except OSError as exc:
+        msg = paths.access_error_text(exc)
+        result.errors.append(msg)
+        log.error("Ausgabe fehlgeschlagen: %s", msg)
 
     elapsed = time.time() - t0
     log.info("Lauf beendet in %.1f s: %d Karten (%d ok, %d prüfen, %d ohne Foto), "

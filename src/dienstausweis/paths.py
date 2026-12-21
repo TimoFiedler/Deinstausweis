@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -58,6 +59,32 @@ def _writable_dir(path: Path) -> bool:
         return True
     except OSError:
         return False
+
+
+def access_error_text(exc: OSError, path: str | Path | None = None) -> str:
+    """Verständliche Meldung für fehlende Zugriffsrechte bzw. gesperrte Dateien."""
+    ziel = path or exc.filename or "die Datei"
+    if isinstance(exc, PermissionError):
+        return (f"Kein Zugriff auf '{ziel}'. Ist die Datei noch in einem anderen Programm "
+                "geöffnet (PDF-Anzeige, Excel) oder der Ordner schreibgeschützt?")
+    return f"Dateizugriff auf '{ziel}' fehlgeschlagen: {exc.strerror or exc}"
+
+
+def check_writable(folder: Path, filenames: list[str]) -> str:
+    """Prüft vor einem Lauf, ob die Ausgaben geschrieben werden können ("" = ja)."""
+    ziel = folder
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+        for name in filenames:
+            ziel = folder / name
+            if ziel.exists():   # 'ab' verändert nichts, scheitert aber bei Sperren
+                with ziel.open("ab"):
+                    pass
+    except OSError as exc:
+        return access_error_text(exc, ziel)
+    return ""
 
 
 def data_dir() -> Path:

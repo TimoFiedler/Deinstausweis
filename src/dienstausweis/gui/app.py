@@ -1040,9 +1040,11 @@ def install_error_handler(root: tk.Tk) -> None:
         offen[0] = True
         try:
             parent = root.grab_current() or root
-            messagebox.showerror(
-                APP_TITLE, f"Unerwarteter Fehler:\n{exc}\n\nDetails stehen im Protokoll.",
-                parent=parent)
+            if isinstance(exc, OSError):   # Export/Speichern ohne Recht oder gesperrt
+                text = paths.access_error_text(exc)
+            else:
+                text = f"Unerwarteter Fehler:\n{exc}\n\nDetails stehen im Protokoll."
+            messagebox.showerror(APP_TITLE, text, parent=parent)
         finally:
             offen[0] = False
 

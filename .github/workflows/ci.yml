@@ -8,6 +8,10 @@ on:
     branches: ["arena/**"]
   pull_request:
 
+# Die Prüfungen lesen nur den Quelltext (Artefakte brauchen keine Zusatzrechte).
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest

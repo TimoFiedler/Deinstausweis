@@ -420,6 +420,14 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                 person_cols_map = {"nachname": 0, "vorname": 1, "zugehoerigkeit": 2}
             person_cols = set(person_cols_map.values())
 
+            for eintrag in zuordnung:
+                name = str(eintrag.get("name", "") or "").strip()
+                spalte = str(eintrag.get("spalte", "") or "").strip()
+                if name and spalte and spalte_index(headers, spalte) is None:
+                    warnings.append(
+                        f"Blatt '{ws.title}': Berechtigung '{name}' – Spalte '{spalte}' fehlt, "
+                        "die Kreuze bleiben leer. Einstellungen → Berechtigungen prüfen.")
+
             sheet_format, fmt_msg = _detect_format(data_rows, person_cols)
             if fmt_msg:
                 warnings.append(f"Blatt '{ws.title}': {fmt_msg}")
