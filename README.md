@@ -37,21 +37,30 @@ ausgeliefert: keine Installation, keine Internetverbindung, alles inklusive
   exakt per mm/px-Eingabe; beim Verschieben **Canva-Abstandshilfen**: auf vorhandene
   Abstände einrasten (z. B. 1 mm) und Abstände als Hilfslinien mit Wert anzeigen;
   pro Element Position, Größe, Abstände, Ausrichtung,
-  Schriftart/-größe/-farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit.
+  Schriftart/-größe/-farbe, Zeilenumbruch, Rundung, Rahmen, Sichtbarkeit. Das
+  Eigenschaftenpanel ist per Mausrad und Scrollleiste bedienbar.
 - **Eigenes Logo je Profil** – z. B. VLEXX-Logo im Profil „Vlexx“, LÄNDERBAHN-Logo im
   Profil „Länderbahn“. Verwaltet unter **Einstellungen → Logo** (Vorschau, Auswählen,
   Entfernen), angezeigt über das Layout-Element „Logo (Profil)“ oder ein Bild-Element
   mit der Quelle „Profil-Logo“.
-- **Berechtigungs-Kreuze** – in **Einstellungen → Berechtigungen** legen Sie je
-  Berechtigung die Excel-Quelle und die gesetzten/nicht gesetzten Werte fest.
-  Im Layout-Konfigurator wählen Sie für jedes Kreuz direkt eine dieser
-  Berechtigungen aus (kein separater Schlüssel mehr nötig). Marke
+- **Berechtigungs-Kreuze** – das Layout-Element „Kreuz (Berechtigung)“ zeigt auf der
+  Rückseite ein Kästchen, das je Person passend zu ihren Berechtigungen gesetzt ist.
+  Über **Einstellungen → „Berechtigungen“** legen Sie als Zuordnungstabelle fest, aus
+  welcher Excel-Spalte jede Berechtigung gelesen wird und welche Zellwerte gesetzt/
+  nicht gesetzt bedeuten – mit **Excel-Live-Vorschau**: Spalten und Werte direkt an
+  den echten Daten auswählen und sofort sehen, wer welche Berechtigung hat.
+  Welches Kästchen zu welcher Berechtigung gehört, stellen Sie im
+  **Layout-Konfigurator** per Auswahlliste ein. Die Zuordnung wird als expliziter
+  boolescher Wert pro Person gespeichert; bestehende Listen-, Excel-Spalten- und
+  direkte Bindungen bleiben aus Kompatibilitätsgründen lesbar. Marke
   (Kreuz/Haken/Punkt) frei wählbar.
 - **Konfigurierbare Oberfläche** – Farbschema (Hell/Dunkel/automatisch nach
   Windows-Einstellung/individuelle Farben für Hintergrund, Akzent, Text, Eingabefelder)
   und Schriftgröße, mit sofortiger Vorschau. Das Fenster merkt sich Größe und Position.
-- **Alles konfigurierbar** – Texte, Spaltenzuordnungen, 0/1 → Tätigkeit, Abkürzung →
-  Klartext, Ausgabeoptionen. Einstellungen werden automatisch gespeichert, „auf Standard
+- **Alles konfigurierbar** – Texte, Spaltenzuordnungen, Berechtigungs-Zuordnung
+  (Spalte → Name, eigene Wertelisten), Ausgabeoptionen. Die Einstellungen haben
+  ein übersichtliches **Seitenmenü** (Allgemein, Logo, Spaltenzuordnung,
+  Berechtigungen, Ausgabe, Log); alles wird automatisch gespeichert, „auf Standard
   zurücksetzen“ ist jederzeit möglich.
 - **Protokoll** – Zeitstempel und Stufen (Info/Warnung/Fehler), in der Oberfläche sichtbar
   und als rotierende Logdatei neben der EXE; exportierbar.
@@ -120,10 +129,10 @@ EXE vor der Auslieferung mit `--selftest` und `--gui-smoke` geprüft. Die EXE wi
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests/          # 219 automatische Tests (inkl. Golden Images)
+python -m pytest tests/          # automatische Regressionstests (inkl. Golden Images)
 ruff check src tests             # Stil und echte Fehler
 mypy                             # Typenprüfung des Kerns
-python -m dienstausweis --selftest   # 26 Funktionstests mit Testdaten
+python -m dienstausweis --selftest   # Funktionstests mit Testdaten
 ```
 
 Der CI-Workflow prüft Tests und Self-Test auf **Linux und Windows**;

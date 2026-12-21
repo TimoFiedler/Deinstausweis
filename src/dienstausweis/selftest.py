@@ -350,17 +350,6 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
 
     check("Excel-Parsing FLEX (0/1 -> Tätigkeiten)", t_flex)
 
-    def t_flex_mapping():
-        settings.flex_labels["Kraftfahrer"] = "Kraftführer (KF)"
-        sheet = _pick_sheet(parse_workbook(excel_path, settings), "flex")
-        anna = next(p for p in sheet.persons if p.nachname == "Müller")
-        if "Kraftführer (KF)" not in anna.flex_items:
-            raise AssertionError(f"Mapping nicht wirksam: {anna.flex_items}")
-        del settings.flex_labels["Kraftfahrer"]
-        return "0/1-Zuordnung änderbar"
-
-    check("FLEX-Zuordnung konfigurierbar (0/1 -> Tätigkeit)", t_flex_mapping)
-
     def t_laenderbahn():
         sheet = _pick_sheet(parse_workbook(excel_path, settings), "laenderbahn")
         if sheet is None or sheet.format != "laenderbahn":
@@ -368,12 +357,12 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         anna = next(p for p in sheet.persons if p.nachname == "Müller")
         if set(anna.kuerzel) != {"KF", "DL"}:
             raise AssertionError(f"Abkürzungen falsch: {anna.kuerzel}")
-        if set(anna.kuerzel_klartext) != {"Kraftfahrer", "Dienstleiter"}:
+        if set(anna.kuerzel_klartext) != {"KF", "DL"}:
             raise AssertionError(f"Klartext falsch: {anna.kuerzel_klartext}")
         tobi = next(p for p in sheet.persons if p.nachname == "Schmidt")
         if set(tobi.kuerzel) != {"SCH", "SE", "SIC"}:
             raise AssertionError(f"Zell-Zerlegung falsch: {tobi.kuerzel}")
-        return "Abkürzungen erkannt und aufgelöst"
+        return "Abkürzungen erkannt"
 
     check("Excel-Parsing LÄNDERBAHN (Abkürzungen)", t_laenderbahn)
 
@@ -713,7 +702,7 @@ def run_selftest(workdir: Path | None = None, logger=None) -> SelfTestReport:
         target = next(r.person for r in res.records if r.person.nachname == "Müller")
         if set(target.kuerzel) != {"KF", "DL"}:
             raise AssertionError(f"Rückseite LÄNDERBAHN falsch: {target.kuerzel}")
-        if set(target.kuerzel_klartext) != {"Kraftfahrer", "Dienstleiter"}:
+        if set(target.kuerzel_klartext) != {"KF", "DL"}:
             raise AssertionError(f"Klartext falsch: {target.kuerzel_klartext}")
         return "Lauf mit Abkürzungs-Rückseite ok"
 

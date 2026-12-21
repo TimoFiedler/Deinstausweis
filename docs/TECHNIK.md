@@ -35,7 +35,7 @@ Deinstausweis/
 │   ├── pdfout.py                 # Seitenraster, PDFs, Duplex, Einzeldateien
 │   ├── status.py                 # Statuszeilen + CSV-Export
 │   ├── pipeline.py               # Orchestrierung eines Laufs
-│   ├── selftest.py               # Testdaten + 26 Prüfungen + Bericht
+│   ├── selftest.py               # Testdaten + 25 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
 │       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
@@ -117,18 +117,12 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
   "photo_formats": [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"],
   "matching_threshold": 0.62,
   "sort_order": "name",
-  "resolve_abbreviations": true,
   "column_synonyms": {
     "nachname": ["nachname", "name", "familienname"],
     "vorname": ["vorname", "firstname"],
     "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung"],
     "personalnummer": ["personalnummer", "persnr", "id"]
   },
-  "flex_labels": { "Kraftfahrer": "Kraftführer (Kf)" },
-  "abbr_labels": { "KF": "Kraftfahrer", "DL": "Dienstleiter" },
-  "berechtigungen": [
-    { "name": "Presse", "spalte": "Presse", "gesetzt": "1, ja", "nicht_gesetzt": "0, nein" }
-  ],
   "output": {
     "front_filename": "Front.pdf",
     "back_filename": "Back.pdf",
@@ -202,15 +196,27 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 ```
 
 **Elementtypen**: `text`, `field`, `image`, `logo`, `photo`, `kreuz`, `rect`,
-`ellipse`, `line`. Ein neues `kreuz` speichert seine Auswahl als
-`field: "berechtigungen.<Name>"`. Die **Berechtigungs-Zuordnung**
-(`settings.berechtigungen`, Reiter „Berechtigungen“) wird beim Excel-Import per
-`wende_berechtigungen_an` ausgewertet: der normalisierte Zellwert der
-konfigurierten Quellspalte landet als boolescher Wert in `Person.berechtigungen`.
-Die früheren Spiegel in `flex_items` und `extras` bleiben für alte Layouts
-verfügbar. Ältere `kreuz`-Layouts mit `flex_items`-/`kuerzel`-Schlüssel oder
-`extras.<Spalte>` werden weiterhin gerendert. Im Layout-Konfigurator wählt man
-für neue Kästchen direkt eine in den Einstellungen definierte Berechtigung.
+`ellipse`, `line`. `kreuz` zeigt ein Berechtigungs-Kästchen, dessen Marke
+(X/Haken/Punkt) aus Personendaten (`extras.<Spalte>`, `flex_items`-Mitgliedschaft)
+oder statisch (`extra.checked`) folgt. Die **Berechtigungs-Zuordnung**
+(`settings.berechtigungen`, Seite „Berechtigungen“ im Seitenmenü der
+Einstellungen) wird beim Einlesen per
+`wende_berechtigungen_an` ausgewertet: der boolesche Wert landet unter dem
+Berechtigungsnamen in `Person.berechtigungen`; `flex_items` und `extras.<Name>`
+werden als Kompatibilitätsspiegel für bestehende Layouts aktualisiert. Die
+Entscheidung „gesetzt“ trifft zentral `wert_ist_gesetzt` (Vorrang:
+nicht-gesetzt-Liste, dann gesetzt-Liste, sonst Standard 1/wahr/x/ja …) –
+dieselbe Funktion wertet die **Excel-Live-Vorschau** der Einstellungs-Seite aus
+(`lese_vorschau`, `spalte_index`, `spaltenwerte` in `excel_parser.py`), sodass
+Vorschau und Ausgabe immer übereinstimmen. Neue Kreuz-Elemente im Konfigurator
+verwenden die Auswahlliste aus Einstellungen → Berechtigungen und speichern
+die direkte Bindung `field=berechtigungen.<Name>`; „statisch“ bleibt als
+Alternative verfügbar. Bestehende `flex_items`-/`kuerzel`-Listen- und
+`extras.<Spalte>`-Bindungen sowie ältere direkte Felder werden beim Öffnen
+zugeordnet oder als kompatible Optionen erhalten. `rendering._kreuz_gesetzt`
+prüft zuerst den expliziten booleschen Wert und fällt bei fehlender Zuordnung
+auf Listen-/Extras-Werte zurück. Die Kreuz-Schlüssel-Suche ist tolerant
+(Groß/Klein, Leerzeichen, Umlaute – „Führraum“ ≡ „Fuehrraum“).
 Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
 (`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
 Referenz – Positionen auf diesen Abständen rasten ein und werden als
@@ -220,7 +226,7 @@ Box, rückt alles darunter nach unten (Fluss-Prinzip, Zeile = gleiche
 y-Position, gemeinsamer Versatz).
 **Felder**: `name`, `nachname`, `vorname`, `zugehoerigkeit`, `personalnummer`,
 `flex_items` (1-Tätigkeiten, mehrzeilig), `kuerzel`, `kuerzel_klartext`,
-`extras.<Spaltenname>`.
+`berechtigungen.<Name>` (boolesches Berechtigungsfeld) und `extras.<Spaltenname>`.
 
 ## 5. Foto-Pipeline (photo.py)
 
@@ -281,7 +287,7 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-26 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+25 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
 Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
 Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),
@@ -308,7 +314,7 @@ aus dem Bündel geladen (unabhängig von `cv2.data`).
 
 ## 9. Tests, CI und Qualitätstechnik
 
-- **pytest-Suite** (`tests/`, 219 Tests): Parser, Matching, Foto-Pipeline,
+- **pytest-Suite** (`tests/`, 231 Tests): Parser, Matching, Foto-Pipeline,
   Rendering (Golden Images mit Pixel-Toleranz), PDF, Status/CSV, Logging,
   Einstellungen, Profile, Robustheit (defekte Dateien), Abbruch, DPI,
   Theme, Vorschau-Korrektur. `python -m pytest tests/`

@@ -77,40 +77,52 @@ def _suche_extras(extras: dict, spalte: str) -> str:
     return ""
 
 
+def wert_ist_gesetzt(wert, eintrag: dict) -> bool:
+    """Entscheidet, ob ein Zellwert die Berechtigung „gesetzt“ bedeutet.
+
+    Vorrang: „nicht_gesetzt“-Liste, dann die „gesetzt“-Liste (beide
+    kommagetrennt), sonst die Standard-Wertemenge (1/wahr/x/ja …).
+    """
+    text = ("" if wert is None else str(wert)).strip().casefold()
+    nicht = _split_werte(eintrag.get("nicht_gesetzt", ""))
+    if text and text in nicht:
+        return False
+    gesetzt = _split_werte(eintrag.get("gesetzt", ""))
+    if gesetzt:
+        return text in gesetzt
+    return _is_truthy(text)
+
+
 def wende_berechtigungen_an(person: Person, mapping) -> None:
-    """Wertet die Einstellungs-Zuordnung Excel-Spalte → Berechtigung aus.
+    """Wendet die Zuordnungstabelle 'Berechtigungen' auf eine Person an.
 
-    Pro Eintrag ``{'name', 'spalte', 'gesetzt', 'nicht_gesetzt'}`` entscheidet
-    der Zellwert der genannten Excel-Spalte über die Berechtigung. Werte aus
-    ``nicht_gesetzt`` haben Vorrang; eine leere ``gesetzt``-Liste verwendet
-    die üblichen Wahrheitswerte (1/wahr/x/ja …). Leere oder fehlende Zellen
-    gelten als nicht gesetzt.
+    Pro Eintrag {'name', 'spalte', 'gesetzt', 'nicht_gesetzt'} entscheidet
+    der Wert der genannten Excel-Spalte, ob die Berechtigung gesetzt ist:
+    - 'nicht_gesetzt'-Werte schließen aus (höchste Priorität),
+    - sonst gilt 'gesetzt' (kommagetrennte Werteliste; leer = Standard
+      1/wahr/x/ja …),
+    - ist die Spalte leer/fehlend, gilt die Berechtigung als nicht gesetzt.
 
-    Das Ergebnis liegt eindeutig in ``person.berechtigungen``. Zusätzlich
-    bleiben ``flex_items`` und ``extras.<Name>`` als Kompatibilitätsspiegel
-    für ältere Layouts erhalten.
+    Das Ergebnis wird eindeutig als boolescher Wert in
+    ``person.berechtigungen`` abgelegt. Für bestehende Layouts bleiben gesetzte
+    Berechtigungen zusätzlich in ``flex_items`` und unter ``extras.<Name>`` als
+    ``1``/``0`` verfügbar.
     """
     for eintrag in mapping or []:
         name = str(eintrag.get("name", "") or "").strip()
         spalte = str(eintrag.get("spalte", "") or "").strip()
         if not name or not spalte:
             continue
-        wert = _suche_extras(person.extras, spalte).strip().casefold()
-        gesetzt = _split_werte(eintrag.get("gesetzt", ""))
-        nicht = _split_werte(eintrag.get("nicht_gesetzt", ""))
-        if wert and wert in nicht:
-            ist_gesetzt = False
-        elif gesetzt:
-            ist_gesetzt = wert in gesetzt
-        else:
-            ist_gesetzt = _is_truthy(wert)
+        wert = _suche_extras(person.extras, spalte)
+        ist_gesetzt = wert_ist_gesetzt(wert, eintrag)
 
         for existing_name in list(person.berechtigungen):
             if str(existing_name).strip().casefold() == name.casefold():
                 del person.berechtigungen[existing_name]
         person.berechtigungen[name] = ist_gesetzt
 
-        # Ältere Layouts verknüpfen Kreuze über flex_items/Extras.
+        # Kompatibilität mit Layouts, die Berechtigungen bisher über eine
+        # Listenmitgliedschaft oder eine gleichnamige Extras-Spalte auswerten.
         person.flex_items[:] = [
             item for item in person.flex_items
             if str(item).strip().casefold() != name.casefold()
@@ -119,6 +131,74 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
             person.flex_items.append(name)
         if name not in person.extras:
             person.extras[name] = "1" if ist_gesetzt else "0"
+
+
+def spalte_index(kopf, name: str) -> int | None:
+    """Spaltenindex in der Kopfzeile – Schreibweise tolerant (wie der Parser)."""
+    name = (name or "").strip()
+    if not name:
+        return None
+    kopf = [str(k) for k in kopf]
+    for i, k in enumerate(kopf):
+        if k.strip() == name:
+            return i
+    ziel = name.casefold()
+    for i, k in enumerate(kopf):
+        if k.strip().casefold() == ziel:
+            return i
+    ziel_norm = norm_key(name)
+    if ziel_norm:
+        for i, k in enumerate(kopf):
+            if norm_key(k) == ziel_norm:
+                return i
+    return None
+
+
+def spaltenwerte(zeilen, idx: int) -> list[tuple[str, int]]:
+    """Vorkommende Werte einer Spalte: (Wert, Anzahl), häufigste zuerst."""
+    zaehler: dict[str, int] = {}
+    for reihe in zeilen:
+        if 0 <= idx < len(reihe):
+            wert = str(reihe[idx] or "").strip()
+            zaehler[wert] = zaehler.get(wert, 0) + 1
+    return sorted(zaehler.items(), key=lambda kv: (-kv[1], kv[0].casefold()))
+
+
+def lese_vorschau(pfad: str | Path, max_zeilen: int = 500):
+    """Excel-Datei für die Live-Vorschau: [(Blattname, Kopf, Zeilen), …].
+
+    Die Kopfzeile wird wie im Parser gesucht (erste Zeile mit erkannten
+    Feldern), die Zellen als Text geliefert. ``max_zeilen`` begrenzt die
+    Anzeige je Blatt.
+    """
+    path = Path(pfad)
+    if not path.is_file():
+        raise FileNotFoundError(f"Mitarbeiter-Datei nicht gefunden: {path}")
+    synonyms = {
+        "nachname": ["nachname", "name", "familienname"],
+        "vorname": ["vorname", "firstname"],
+        "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung", "einsatzort"],
+        "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
+    }
+    wb = load_workbook(str(path), data_only=True, read_only=True)
+    blaetter: list[tuple[str, list[str], list[list[str]]]] = []
+    try:
+        for ws in wb.worksheets:
+            rows_raw = [tuple(r) for r in ws.iter_rows(values_only=True)]
+            rows = [r for r in rows_raw if any(_cell_str(c) for c in r)]
+            if not rows:
+                continue
+            header_idx, best = 0, 0
+            for i, row in enumerate(rows[:5]):
+                hits = len(_match_columns([_cell_str(c) for c in row], synonyms))
+                if hits > best:
+                    best, header_idx = hits, i
+            kopf = [_cell_str(c) for c in rows[header_idx]]
+            zeilen = [[_cell_str(c) for c in r] for r in rows[header_idx + 1:]]
+            blaetter.append((ws.title, kopf, zeilen[:max_zeilen]))
+    finally:
+        wb.close()
+    return blaetter
 
 
 def _row_value(row: tuple, cols: dict[str, int], key: str) -> str:
@@ -193,13 +273,7 @@ def workbook_headers(
     path: str | Path,
     synonyms: dict[str, list[str]] | None = None,
 ) -> list[str]:
-    """Liefert die erkannten Spaltenköpfe aller Arbeitsblätter.
-
-    Wie beim Parser wird unter den ersten fünf Zeilen die Kopfzeile mit den
-    meisten erkannten Personenspalten gewählt. Das hält die Auswahllisten in
-    Einstellungen und Layout-Konfigurator mit dem tatsächlichen Import in
-    Einklang (auch bei Titelzeilen und mehreren Blättern).
-    """
+    """Liefert die Spaltenköpfe der erkannten Kopfzeile aller Arbeitsblätter."""
     path = Path(path)
     if not path.is_file():
         return []
@@ -215,21 +289,19 @@ def workbook_headers(
     seen: set[str] = set()
     try:
         for ws in wb.worksheets:
-            kandidaten: list[tuple[int, list[str]]] = []
+            candidates: list[tuple[int, list[str]]] = []
             for row in ws.iter_rows(values_only=True):
                 values = [_cell_str(cell) for cell in row]
                 if any(values):
-                    kandidaten.append((len(_match_columns(values, synonyms)), values))
-                    if len(kandidaten) == 5:
+                    candidates.append((len(_match_columns(values, synonyms)), values))
+                    if len(candidates) == 5:
                         break
-            if not kandidaten:
+            if not candidates:
                 continue
-            # max() nimmt bei Gleichstand den ersten Eintrag – dieselbe
-            # Reihenfolge wie die Erkennung im Parser.
-            treffer, kopfzeile = max(kandidaten, key=lambda item: item[0])
-            if treffer == 0:
-                kopfzeile = kandidaten[0][1]
-            for value in kopfzeile:
+            hits, header = max(candidates, key=lambda item: item[0])
+            if hits == 0:
+                header = candidates[0][1]
+            for value in header:
                 key = value.strip().casefold()
                 if key and key not in seen:
                     headers.append(value.strip())
@@ -280,8 +352,6 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
             "personalnummer": ["personalnummer", "persnr", "id", "nummer"],
         }
     )
-    flex_labels = settings.flex_labels if settings is not None else {}
-    abbr_labels = settings.abbr_labels if settings is not None else {}
     zuordnung = list(getattr(settings, "berechtigungen", []) or []) if settings is not None else []
 
     wb = load_workbook(str(path), data_only=True, read_only=True)
@@ -355,16 +425,14 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                     header = headers[idx] or f"Spalte{idx + 1}"
                     cell = _cell_str(value)
                     if cell:
-                        # Auch erkannte Personenfelder aufbewahren. Eine
-                        # Berechtigung darf ausdrücklich aus jeder Excel-Spalte
-                        # stammen, nicht nur aus Zusatzspalten.
+                        # Berechtigungen dürfen auch aus einem der als
+                        # Personenfelder erkannten Excel-Felder stammen.
                         person.extras[header] = cell
                     if idx in person_cols or not cell:
                         continue
                     if sheet_format == "flex":
                         if _is_truthy(value):
-                            label = flex_labels.get(header) or flex_labels.get(norm_key(header)) or header
-                            person.flex_items.append(str(label))
+                            person.flex_items.append(str(header))
                         elif not _is_boolish(value) and header not in flex_unknown:
                             flex_unknown[header] = row_no
                     else:
@@ -373,9 +441,9 @@ def parse_workbook(path: str | Path, settings=None) -> ParsedWorkbook:
                             if not token:
                                 continue
                             person.kuerzel.append(token)
-                            person.kuerzel_klartext.append(
-                                abbr_labels.get(token.upper(), token)
-                            )
+                            # Abkürzungs-Auflösung entfällt (entfernt): ohne
+                            # Zuordnung ist der Klartext die Abkürzung selbst.
+                            person.kuerzel_klartext.append(token)
 
                 # Berechtigungs-Zuordnungstabelle (Einstellungen) anwenden
                 if zuordnung:

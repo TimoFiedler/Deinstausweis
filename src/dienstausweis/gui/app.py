@@ -1025,12 +1025,13 @@ def gui_smoke() -> int:
         from .configurator import LayoutConfigurator
         from .dialogs import SelfTestDialog, SettingsDialog
 
-        smoke_permission = {
-            "name": "GUI-Smoke-Berechtigung", "spalte": "X",
-            "gesetzt": "1", "nicht_gesetzt": "",
-        }
-        settings.berechtigungen.append(smoke_permission)
         cfg = LayoutConfigurator(root, win.profiles[0], settings)
+        root.update()
+        # Scrollleiste/Mausrad des Eigenschaftenbereichs ansprechen.
+        from types import SimpleNamespace
+
+        cfg.property_canvas.yview_scroll(1, "units")
+        cfg._on_property_mousewheel(SimpleNamespace(delta=-120))
         root.update()
         # Undo/Redo, Einrasten und Raster bedienen (darf nicht werfen)
         cfg.snap_var.set(False)
@@ -1043,41 +1044,76 @@ def gui_smoke() -> int:
         cfg._del_element()
         cfg.undo()
         root.update()
-        # Berechtigung im Kreuzfeld direkt auswählen (neue Bindung)
+        # Berechtigung direkt im Kreuzfeld auswählen und übernehmen.
+        smoke_permission = {
+            "name": "GUI-Smoke-Berechtigung", "spalte": "X",
+            "gesetzt": "1", "nicht_gesetzt": "",
+        }
+        settings.berechtigungen.append(smoke_permission)
         cfg.new_type_var.set("kreuz")
         cfg._add_element()
         root.update()
         cfg.props["field"].set("GUI-Smoke-Berechtigung")
         cfg._apply_props()
-        if cfg.selected is None or cfg.selected.field != "berechtigungen.GUI-Smoke-Berechtigung":
+        if (cfg.selected is None
+                or cfg.selected.field != "berechtigungen.GUI-Smoke-Berechtigung"):
             raise AssertionError("Kreuzfeld wurde nicht als Berechtigung gespeichert")
         cfg._del_element()
         cfg.new_type_var.set("text")
         cfg.close()
         settings.berechtigungen[:] = [
-            b for b in settings.berechtigungen
-            if b.get("name") != "GUI-Smoke-Berechtigung"]
+            entry for entry in settings.berechtigungen
+            if entry.get("name") != "GUI-Smoke-Berechtigung"]
 
         dlg = SettingsDialog(root, settings, profiles=win.profiles)
         root.update()
-        # Logo-Reiter bedienen (Liste + Vorschau)
+        # Seitenmenü einmal durchklicken (alle Seiten erzeugen/inhalieren)
+        for seite in ("Allgemein", "Spaltenzuordnung", "Ausgabe", "Log"):
+            dlg._zeige_seite(seite)
+            root.update()
+        # Logo-Seite bedienen (Liste + Vorschau)
+        dlg._zeige_seite("Logo")
         erste = dlg.logo_tree.get_children()
         if erste:
             dlg.logo_tree.selection_set(erste[0])
             dlg._logo_anzeigen()
         root.update()
-        # Reiter "Berechtigungen" bedienen (Tabelle anlegen, auswählen, entfernen)
-        dlg.notebook.select(dlg._berecht_frame)
-        dlg.settings.berechtigungen.append({"name": "Smoke-Test", "spalte": "X",
+        # Seite "Berechtigungen" mit Excel-Live-Vorschau bedienen
+        dlg._zeige_seite("Berechtigungen")
+        import tempfile
+
+        from openpyxl import Workbook
+
+        alt_pfad = dlg.settings.get("last_excel_path", "")
+        tmp_dir = tempfile.mkdtemp(prefix="dienstausweis-smoke-")
+        probe = Path(tmp_dir) / "Mitarbeiter.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Nachname", "Vorname", "EBO64a", "Presse"])
+        ws.append(["A", "B", 1, "ja"])
+        ws.append(["C", "D", 0, "nein"])
+        wb.save(str(probe))
+        dlg.settings.data["last_excel_path"] = str(probe)
+        dlg._vorschau_laden()
+        root.update()
+        dlg.settings.berechtigungen.append({"name": "Smoke-Test", "spalte": "EBO64a",
                                             "gesetzt": "1", "nicht_gesetzt": ""})
         dlg._berecht_refresh()
         kids = dlg.berecht_tree.get_children()
         if kids:
             dlg.berecht_tree.selection_set(kids[-1])
         root.update()
+        # Werte zuordnen und Vorschau-Ergebnis ansehen
+        werte = dlg._werte_tree.get_children()
+        if werte:
+            dlg._werte_tree.selection_set(werte[0])
+            dlg._werte_markieren("gesetzt")
+        root.update()
         dlg.settings.berechtigungen[:] = [
             b for b in dlg.settings.berechtigungen if b.get("name") != "Smoke-Test"]
+        dlg.settings.data["last_excel_path"] = alt_pfad
         dlg._berecht_refresh()
+        dlg._vorschau_laden()
         root.update()
         dlg.close()
 

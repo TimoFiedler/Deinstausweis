@@ -5,20 +5,75 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
 
 ## [Unreleased]
 
-### Verbessert
-- **Eigenschaften im Layout-Konfigurator scrollbar**: Das rechte Panel lässt
-  sich per Mausrad oder Scrollleiste bedienen.
-- **Berechtigungen zuverlässig speichern/übernehmen**: Änderungen in der
-  Berechtigungstabelle werden sofort gespeichert; Eigenschaften des ausgewählten
-  Layout-Elements werden beim Speichern nochmals übernommen.
-- **Berechtigungs-Kreuze vereinfacht**: Die Einstellungen ordnen jede
-  Berechtigung einer Excel-Spalte und ihren gesetzten/nicht gesetzten Werten
-  zu. Im Layout-Konfigurator wird anschließend direkt der Berechtigungsname
-  für jedes Kreuz gewählt – ohne separates Schlüssel-Feld.
-- **Excel-Spaltenauswahl**: Einstellungen und Layout-Konfigurator erkennen
-  Kopfzeilen auch nach Titelzeilen und in mehreren Arbeitsblättern.
-- **Rückwärtskompatibilität**: Bestehende Layouts mit Schlüssel-/Listenfeld-
-  oder direkten Excel-Spalten-Bindungen funktionieren weiter.
+### Behoben
+- **Layout-Eigenschaften scrollbar**: Das rechte Eigenschaftenpanel lässt sich
+  per Mausrad und Scrollleiste bedienen.
+- **Berechtigungen zuverlässig übernehmen und speichern**: Änderungen an
+  Berechtigungszuordnungen werden sofort gespeichert; aktuelle
+  Layout-Eigenschaften werden vor dem Profilspeichern nochmals übernommen.
+  Die Berechtigungswerte werden explizit pro Person gespeichert und bleiben
+  zusätzlich für ältere Layouts kompatibel.
+
+## [1.10.0] – 2026-12-21
+
+### Neu
+- **Kreuz-Zuordnung direkt im Layout-Konfigurator**: Das Eigenschaftsfeld
+  „Berechtigung“ ist jetzt eine **Auswahlliste mit den Namen aus Einstellungen
+  → „Berechtigungen“** – ein Klick genügt, kein Freitext-Tippen mehr. Eine
+  Statuszeile zeigt sofort, ob das Kästchen zu einer Berechtigung der Tabelle
+  passt (grün) oder leer bleiben würde (rot).
+- **Neue Kästchen sind sofort einsatzbereit**: Beim Anlegen eines Kreuz-
+  Elements werden das Feld automatisch auf „flex_items“ gesetzt und der
+  Schlüssel vorbelegt (Text rechts daneben bzw. der nächste noch nicht
+  belegte Tabellenname).
+
+### Behoben
+- **„Berechtigungen werden ausgelesen, aber es erscheinen keine Kreuze“**:
+  Ursache war die Kopplung – der Freitext-Schlüssel des Kästchens musste dem
+  Tabellennamen exakt entsprechen, und neu angelegte Kästchen hatten gar kein
+  Feld gesetzt (statisch, daher nie gesetzt). Beides ist behoben: Auswahl aus
+  der Tabelle + automatische Feld-Kopplung.
+
+## [1.9.0] – 2026-12-14
+
+### Neu
+- **Excel-Live-Vorschau** auf der Seite „Berechtigungen“: Die echte
+  Mitarbeiter.xlsx wird direkt angezeigt (Datei/Blatt wählen). Spalte und
+  Zellwerte ordnen Sie per Klick zu („als gesetzt“, „als nicht gesetzt“,
+  „Standard“) – und die Spalte „✓“ zeigt **sofort, wer welche Berechtigung
+  hat**, bevor die Ausweise erzeugt werden.
+
+### Behoben
+- **Kreuz-Schlüssel sind jetzt tolerant**: Groß/Kleinschreibung, Leerzeichen
+  und Umlaut-Schreibweisen („Führraum“ ≡ „Fuehrraum“) werden beim Zuordnen
+  der Kästchen berücksichtigt.
+- Ursachenhilfe „keine Hacken auf der Rückseite“: Wenn die Rückseite nur
+  Texte ohne Kästchen zeigt, enthält das **Layout keine Kreuz-Elemente** –
+  das Handbuch erklärt jetzt das Nachlegen (Hinzufügen → Kreuz) und eine
+  korrigierte Beispieldatei (`Vlexx1.json`) liegt bereit.
+
+### Geändert
+- Die „gesetzt“-Semantik liegt zentral in `wert_ist_gesetzt` – Parser und
+  Live-Vorschau werten Werte immer identisch aus.
+
+## [1.8.0] – 2026-12-14
+
+### Geändert
+- **Einstellungen überarbeitet**: Statt Reiter gibt es jetzt ein übersichtliches
+  **Seitenmenü links** (Allgemein, Logo, Spaltenzuordnung, Berechtigungen,
+  Ausgabe, Log) mit Seitenüberschriften und Abschnitten; der aktive Eintrag ist
+  hervorgehoben. „Oberfläche“ ist jetzt ein Abschnitt von „Allgemein“.
+  Der GUI-Smoke der Build-CI läuft alle Seiten durch.
+
+### Entfernt
+- **Reiter „FLEX 0/1“ und „Abkürzungen“ – inklusive Funktion** (wie gewünscht):
+  Das Umbenennen von 0/1-Spalten und die Auflösung von Abkürzungen in Klartext
+  entfallen. Für benannte Berechtigungen/Tätigkeiten ist die Seite
+  „Berechtigungen“ der vorgesehene Weg (Name = Anzeigetext, Spalte =
+  Excel-Spalte, eigene Wertelisten). Alte Einträge (`flex_labels`,
+  `abbr_labels`, `resolve_abbreviations`) in der `settings.json` werden beim
+  Einlesen entfernt und ignoriert. Das Feld `kuerzel_klartext` bleibt für alte
+  Layouts erhalten und zeigt die Abkürzungen selbst.
 
 ## [1.7.0] – 2026-12-14
 

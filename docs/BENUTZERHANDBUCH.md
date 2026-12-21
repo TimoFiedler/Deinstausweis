@@ -91,7 +91,10 @@ Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
   | Rundung | abgerundete Ecken (mm) |
   | Sichtbar | Element ein-/ausblenden |
 
-- **Änderungen werden automatisch gespeichert** (in der Profil-JSON).
+Das Eigenschaftenpanel lässt sich bei langen Listen mit dem Mausrad oder der
+Scrollleiste bedienen. **Änderungen werden automatisch gespeichert** (in der
+Profil-JSON); beim Schließen werden offene Eigenschaftseingaben nochmals
+übernommen.
 - **Kartenfläche und Rundung**: Farbe der Karte (Hintergrund) und Eck-Rundung
   lassen sich direkt über „Kartenfläche“ und „Rundung“ einstellen.
 
@@ -103,41 +106,63 @@ gesetzt erscheint eine Marke (Standard: **Kreuz**, wahlweise auch „Haken“ od
 **passend zu den Berechtigungen der jeweiligen Person** aus der
 Mitarbeiter.xlsx, pro Person also unterschiedlich.
 
-**Der wichtigste Schritt passiert in den Einstellungen** – Reiter
-**„Berechtigungen“**. Dort steht die Zuordnungstabelle: Für jede
+**Der wichtigste Schritt passiert in den Einstellungen** – Seite
+**„Berechtigungen“** (Seitenmenü links). Dort steht die Zuordnungstabelle: Für
+jede
 Berechtigung legen Sie fest:
 
 | Spalte | Bedeutung |
 |---|---|
-| **Berechtigung** | Name der Berechtigung (z. B. „Presse“); genau dieser Name erscheint im Feld „Berechtigung“ des Layout-Konfigurators. |
+| **Berechtigung** | Name der Berechtigung (z. B. „Presse“); er wird als Feld `berechtigungen.<Name>` im Layout verwendet. |
 | **Excel-Spalte** | Die Spalte der Mitarbeiter.xlsx, aus der die Berechtigung gelesen wird. |
 | **Gesetzt-Werte** | Welche Zellwerte „gesetzt“ bedeuten – kommagetrennt, z. B. `1, x, ja`. Leer = Standard (`1/wahr/x/ja/✓ …`). |
 | **Nicht gesetzt-Werte** | Welche Zellwerte „nicht gesetzt“ bedeuten (z. B. `nein, 0`) – diese haben Vorrang. |
 
-Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten
-(Button „Spalten aus Excel“). So funktioniert es auch mit Spalten wie
+Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten.
+So funktioniert es auch mit Spalten wie
 „EBO64a“ oder „Notdienst Ril 423“ mit eigenen Wertelisten (z. B. „ja/nein“)
 zuverlässig – ohne dass die Kreuze „geraten“ werden.
 
-**Danach legen Sie im Layout fest, welche Berechtigung jedes Kreuz prüft.**
-Kreuz im Layout-Konfigurator auswählen und im Feld **„Berechtigung“** den
-passenden Namen aus der Liste wählen. Die Liste kommt direkt aus der
-Zuordnungstabelle in den Einstellungen. Ein separates Feld „Schlüssel“ oder
-die manuelle Auswahl von `flex_items` ist nicht mehr nötig. Das Kreuz folgt
-anschließend genau dem in den Einstellungen zugeordneten Excel-Wert.
+**Excel-Live-Vorschau:** Rechts neben der Tabelle zeigt die Seite die echten
+Daten Ihrer Mitarbeiter.xlsx (Datei wählen, Blatt wählen). So arbeiten Sie
+schnell und sicher:
+
+1. In der Zuordnungstabelle eine Berechtigung auswählen (oder neu anlegen).
+2. In der Vorschau die passende **Spalte** finden und im Feld „Excel-Spalte“
+   eintragen (Auswahlfeld zeigt alle Spalten der Vorschau).
+3. In der **Werteliste** links die vorkommenden Zellwerte sehen und per Knopf
+   zuordnen: **„als gesetzt“**, **„als nicht gesetzt“** oder **„Standard“**
+   (Mehrfachauswahl möglich). „Standard“ bedeutet: nicht gelistet – dann
+   gelten die üblichen Werte (1/wahr/x/ja …) als gesetzt.
+4. Die Spalte **„✓“ in der Vorschau** zeigt sofort, **wer welche
+   Berechtigung hat** – noch bevor Sie die Ausweis erzeugen.
+
+Der Zustand wird zusätzlich pro Kreuz-Element konfiguriert (Eigenschaften im
+Konfigurator):
 
 | Eigenschaft | Bedeutung |
 |---|---|
-| **Berechtigung** | Ordnet das Kreuz einer in den Einstellungen definierten Berechtigung zu. |
-| **Standard** | Nur bei „statisch“ (keine Berechtigung ausgewählt): Kästchen dauerhaft setzen. |
+| **Berechtigung / Feld** | **Auswahlliste** mit den Namen aus Einstellungen → „Berechtigungen“. Die Auswahl bindet das Kreuz direkt an `berechtigungen.<Name>` (boolescher Wert pro Person). Bestehende Bindungen über `flex_items`, `kuerzel`, `kuerzel_klartext`, `extras.<Spalte>` sowie andere direkte Felder bleiben lesbar und werden beim Öffnen als kompatible Auswahl angeboten. |
+| **Standard** | Bei leerer Auswahl: statisches Kästchen dauerhaft setzen oder leer lassen. |
 | **Marke** | `kreuz`, `haken` oder `punkt`. |
 | Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
 
-Das Beispiel `examples/layout_vlexx.json` verwendet dieselbe Zuordnung:
-Jedes Kästchen ist direkt an den Namen der Berechtigung gebunden. Ältere
-Layouts mit Schlüssel-/Listenfeld-Bindung und direkte `extras.<Spalte>`-
-Bindungen bleiben weiterhin lesbar; neue Kreuze wählen Sie am einfachsten über
-die Berechtigungsliste aus den Einstellungen.
+Das Beispiel `examples/layout_vlexx.json` bindet jedes Kästchen direkt an
+`berechtigungen.<Name>`. Der Import wertet diese booleschen Berechtigungswerte
+aus. Bestehende `flex_items`-/`kuerzel`- und `extras.<Spalte>`-Layouts bleiben
+lesbar; wenn ihre Zuordnung in der Berechtigungstabelle eindeutig ist, wird sie
+beim Öffnen im Konfigurator auf die aktuelle Auswahlliste abgebildet.
+
+> **Die Rückseite zeigt Texte, aber keine Kästchen?** Dann enthält das
+> verwendete **Layout keine Kreuz-Elemente** – die Kästchen sind eigene
+> Elemente. Über „Hinzufügen → Kreuz (Berechtigung)“ links neben jede
+> Textzeile legen und im Eigenschaftenfeld die passende Berechtigung auswählen,
+> oder ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
+>
+> **Kästchen sind da, aber es erscheinen keine Haken?** Dann ist das Kästchen
+> keiner Berechtigung zugeordnet: Im Layout-Konfigurator anklicken und unter
+> **„Berechtigung“** den passenden Namen auswählen – die Statuszeile zeigt
+> grün, sobald der Name zu einer Berechtigung der Tabelle passt.
 
 ### Zeilenumbruch
 
@@ -175,9 +200,9 @@ Format automatisch erkannt:
 | Müller | Anna | Verkehr | P1001 | 1 | 0 | 1 |
 
 - Jede Aktivitäts-Spalte enthält **1** (trifft zu) oder **0**.
-- Für jede Spalte mit `1` erscheint der **Anzeigetext** auf der Rückseite.
-- Der Anzeigetext ist konfigurierbar: Einstellungen → **FLEX 0/1**
-  (Spaltenname → Anzeigetext; leer lassen = Spaltenname selbst).
+- Für jede Spalte mit `1` erscheint der **Spaltenname** auf der Rückseite
+  (Feld `flex_items`). Eigene Namen und wertbasierte Zuordnungen vergeben Sie
+  über Einstellungen → **Berechtigungen**.
 
 ### LÄNDERBAHN (Abkürzungen)
 
@@ -187,9 +212,8 @@ Format automatisch erkannt:
 
 - In den Zellen stehen **Abkürzungen** – einzeln (`KF`) oder kombiniert
   (`DL SL`, auch `;`, `,`, `/`, `+` möglich).
-- Die Auflösung in Klartext ist konfigurierbar: Einstellungen → **Abkürzungen**
-  (z. B. `KF` → „Kraftfahrer“). Über „Rückseite LÄNDERBAHN“ lässt sich
-  einstellen, ob Klartext oder Roh-Kürzel angezeigt werden.
+- Auf der Rückseite erscheinen die Kürzel selbst (Felder `kuerzel` und
+  `kuerzel_klartext`).
 
 ### Spaltennamen (tolerant)
 
@@ -287,7 +311,8 @@ Test) und wird als `data\selftest_report.txt` gespeichert.
 
 ## 10. Die Oberfläche anpassen (Farben & Schrift)
 
-Unter **Einstellungen → Oberfläche** lässt sich das Erscheinungsbild der
+Unter **Einstellungen → Allgemein** (Abschnitt „Oberfläche“) lässt sich das
+Erscheinungsbild der
 gesamten Anwendung gestalten:
 
 - **Voreinstellungen**: *Hell*, *Dunkel* oder *Individuell*.
@@ -297,7 +322,7 @@ gesamten Anwendung gestalten:
 - **Schriftgröße**: 7–24 Punkt für alle Bedienelemente.
 
 Jede Änderung wirkt **sofort in allen Fenstern** (Hauptfenster,
-Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Reiter
+Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Abschnitt
 „Oberfläche“ bietet zusätzlich „Auf Schema-Hell zurücksetzen“, und der globale
 Knopf „Auf Standard zurücksetzen“ stellt auch die Farben zurück.
 

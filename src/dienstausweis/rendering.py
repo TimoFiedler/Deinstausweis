@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from . import paths
+from .excel_parser import _suche_extras, norm_key
 from .models import CardLayout, LayoutElement, Person
 
 _FONT_EXTS = (".ttf", ".otf", ".ttc")
@@ -226,45 +227,37 @@ LISTEN_FELDER = ("flex_items", "kuerzel", "kuerzel_klartext")
 
 
 def _berechtigungswert(person: Person, name: str) -> bool | None:
-    """Berechtigungswert suchen; ``None`` bedeutet, dass kein Mapping vorliegt."""
-    gesucht = name.strip().casefold()
+    """Liest einen expliziten Wert; ``None`` bedeutet, dass es keinen Eintrag gibt."""
+    gesucht = norm_key(name)
+    if not gesucht:
+        return None
     for key, value in person.berechtigungen.items():
-        if str(key).strip().casefold() == gesucht:
+        if norm_key(key) == gesucht:
             if isinstance(value, bool):
                 return value
             return _is_wahrwert(str(value))
     return None
 
 
-def _extras_wert(person: Person, name: str) -> str:
-    """Zusatzspalte ohne Beachtung von Groß-/Kleinschreibung suchen."""
-    gesucht = name.strip().casefold()
-    for key, value in person.extras.items():
-        if str(key).strip().casefold() == gesucht:
-            return str(value)
-    return ""
-
-
 def _enthaelt(items, name: str) -> bool:
-    gesucht = name.strip().casefold()
-    return bool(gesucht) and any(str(item).strip().casefold() == gesucht for item in items or [])
+    gesucht = norm_key(name)
+    return bool(gesucht) and any(norm_key(item) == gesucht for item in items or [])
 
 
 def _permission_fallback(person: Person, name: str) -> bool:
-    """Kompatibilität für Profile, die noch keine explizite Zuordnung speichern."""
+    """Kompatibilität für ältere Layouts ohne expliziten Berechtigungswert."""
     return (
         any(_enthaelt(getattr(person, feld, []), name) for feld in LISTEN_FELDER)
-        or _is_wahrwert(_extras_wert(person, name))
+        or _is_wahrwert(_suche_extras(person.extras, name))
     )
 
 
 def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
-    """Prüft, ob ein Berechtigungs-Kästchen gesetzt wird.
+    """Prüft den expliziten Berechtigungswert mit Legacy-Fallback.
 
-    Neue Layouts verwenden ``berechtigungen.<Name>``. Dieser Name wird in den
-    Einstellungen einer Excel-Spalte zugeordnet und beim Einlesen ausgewertet.
-    Alte Layouts mit ``flex_items``/``kuerzel`` und ``extras.<Spalte>`` bleiben
-    weiterhin lesbar.
+    Neue Layouts können ``berechtigungen.<Name>`` verwenden. Die bisherige
+    Konfiguration über eine Auswahlliste (``flex_items`` plus ``schluessel``)
+    und ältere direkte Excel-/Listenfeld-Bindungen bleiben lesbar.
     """
     feld = str(element.field or "").strip()
     if not feld:
@@ -274,24 +267,71 @@ def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
 
     schluessel = str(element.extra.get("schluessel", "")).strip() or element.text.strip()
     if feld in LISTEN_FELDER:
-        wert = _berechtigungswert(person, schluessel) if schluessel else None
+        if not schluessel:
+            return False
+        wert = _berechtigungswert(person, schluessel)
         if wert is not None:
             return wert
         items = getattr(person, feld, []) or []
-        return _enthaelt(items, schluessel) or bool(
-            schluessel and _is_wahrwert(_extras_wert(person, schluessel)))
+        return _enthaelt(items, schluessel) or _is_wahrwert(
+            _suche_extras(person.extras, schluessel))
 
     if feld.startswith("berechtigungen."):
         name = feld.split(".", 1)[1].strip()
         wert = _berechtigungswert(person, name)
         return wert if wert is not None else _permission_fallback(person, name)
 
-    if feld.startswith("extras."):
-        return _is_wahrwert(person.field_value(feld))
-
-    # Unbekannte bzw. normale dynamische Felder behalten ihr bisheriges
-    # Verhalten. Neue Berechtigungsbindungen verwenden den Namespace oben.
     return _is_wahrwert(person.field_value(feld))
+
+
+def schluessel_vorschlag(
+    elemente: list[LayoutElement], element: LayoutElement,
+    namen: tuple[str, ...] | list[str] = (),
+) -> str:
+    """Schlägt den Berechtigungs-Schlüssel für ein Kreuz-Element vor.
+
+    1. Passender Text rechts neben dem Kästchen (gleiche Höhe) – steht ein
+       Name der Zuordnungstabelle dafür bereit, wird dieser genommen.
+    2. Sonst der erste noch nicht belegte Name der Tabelle.
+    """
+    best_text, best_dist = "", None
+    for e in elemente:
+        if e is element or e.type != "text" or not e.visible:
+            continue
+        text = (e.text or "").strip()
+        if not text:
+            continue
+        oben = max(e.y_mm, element.y_mm)
+        unten = min(e.y_mm + e.h_mm, element.y_mm + element.h_mm)
+        if unten <= oben:
+            continue
+        dx = e.x_mm - (element.x_mm + element.w_mm)
+        if dx < -(element.w_mm or 3.0):
+            continue
+        dist = abs(e.y_mm - element.y_mm)
+        if best_dist is None or dist < best_dist:
+            best_text, best_dist = text, dist
+    namen = [str(n).strip() for n in namen if str(n).strip()]
+    if best_text:
+        ziel = norm_key(best_text)
+        for n in namen:
+            if norm_key(n) == ziel:
+                return n
+        return best_text
+    belegt: set[str] = set()
+    for existing in elemente:
+        if existing.type != "kreuz":
+            continue
+        key = str(existing.extra.get("schluessel", "")).strip()
+        field = str(existing.field or "").strip()
+        if not key and field.startswith("berechtigungen."):
+            key = field.split(".", 1)[1].strip()
+        if key:
+            belegt.add(norm_key(key))
+    for n in namen:
+        if norm_key(n) not in belegt:
+            return n
+    return namen[0] if namen else ""
 
 
 def _zusatzhoehe_px(element: LayoutElement, person: Person | None, dpi: int) -> int:
