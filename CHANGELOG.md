@@ -16,6 +16,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
   Die Berechtigungswerte werden explizit pro Person gespeichert und bleiben
   zusätzlich für ältere Layouts kompatibel.
 
+## [1.11.1] – 2026-12-21
+
+### Behoben
+- **Mehrere gleichnamige Spalten („ja“) in der Berechtigungs-Zuordnung**: Jede Spalte
+  lässt sich jetzt einzeln zuordnen. Gleichnamige Spalten werden durchnummeriert
+  (`ja`, `ja (2)`, `ja (3)` …); bisher traf jede Zuordnung die erste „ja“-Spalte,
+  beim Einlesen zählte dagegen die letzte.
+- **Spalte per Klick wählen**: In der Excel-Live-Vorschau (Einstellungen → Berechtigungen)
+  genügt ein Klick auf die Spalte, um sie der gewählten Berechtigung zuzuordnen; die
+  gewählte Spalte ist mit ▶ markiert.
+
 ## [1.11.0] – 2026-12-21
 
 ### Behoben
