@@ -23,10 +23,11 @@ from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
 from ..rendering import _is_wahrwert as _ist_wahr
 from ..rendering import available_font_families, render_side
+from . import theme as theme_mod
 from .common import ColorButton, ScrollFrame, Tooltip, mm_to_px_str, wrap_label
 from .dpi import scale_factor
 from .guides import abstands_hinweise, nachbar_kanten, referenz_abstaende, schnapp_achse
-from .theme import SPACE
+from .theme import SPACE, mix
 from .windows import on_mousewheel, show_window
 
 CARD_PRESETS = {
@@ -45,10 +46,29 @@ ELEMENT_LABELS = {
 }
 
 PREVIEW_DPI = 96
+
+# Symbole und Kurznamen für Elementpalette und Ebenenliste (Canva-Stil)
+ICONS = {
+    "text": "T", "field": "≡", "image": "▤", "logo": "◈", "photo": "▣",
+    "kreuz": "☒", "rect": "▭", "ellipse": "◯", "line": "╱",
+}
+PALETTE_LABELS = {
+    "text": "Text", "field": "Feld", "image": "Bild", "logo": "Logo",
+    "photo": "Foto", "kreuz": "Kreuz", "rect": "Rechteck", "ellipse": "Ellipse",
+    "line": "Linie",
+}
+HANDLE_CURSORS = {
+    "nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw", "sw": "size_ne_sw",
+    "n": "sb_v_double_arrow", "s": "sb_v_double_arrow",
+    "w": "sb_h_double_arrow", "e": "sb_h_double_arrow",
+}
+HANDLE_PX = 5          # halbe Kantenlänge der Anfasser
+MIN_SIZE_MM = 0.5
+CANVAS_MARGIN = 48     # Platz um die Karte für Anfasser und Mini-Leiste
 STATIC_CROSS_FIELD_LABEL = "— statisch —"
 
 # Eigenschaftszeilen je Elementtyp (entspricht dem, was rendering.py auswertet)
-ROWS_ALL = ("h_pos", "pos", "size", "px", "visible", "apply")
+ROWS_ALL = ("h_pos", "pos", "size", "px", "align_card", "visible")
 _TEXT_ROWS = ("h_content", "text", "field", "h_font", "font_family", "font_size", "style",
               "align", "valign", "wrap", "line_spacing", "padding", "h_look", "color")
 _SHAPE_ROWS = ("h_look", "fill", "border", "border_width")
@@ -106,9 +126,15 @@ class LayoutConfigurator(tk.Toplevel):
             self._profil_logo = load_profile_logo(profile)
         except Exception:
             self._profil_logo = None
-        self._drag_start = None
         self._drag_pushed = False
         self._drag_hinweise: list = []   # Canva-Abstandshilfen während des Ziehens
+        self._drag_mode: str | None = None    # "move" oder Anfasser (nw, n, ne, …)
+        self._press: tuple[float, float] | None = None
+        self._press_rect: tuple[float, float, float, float] = (0, 0, 0, 0)
+        self._hover: LayoutElement | None = None
+        self._pxmm = PREVIEW_DPI / 25.4        # Pixel je mm in der Vorschau
+        self._origin = (0, 0)
+        self._render_key: tuple | None = None
         self._photo_ref = None      # Referenz gegen Garbage-Collection
         self._sample_photo = None
         # Undo/Redo (Snapshot-basiert) und Raster/Einrasten
@@ -134,7 +160,7 @@ class LayoutConfigurator(tk.Toplevel):
         gap, side = SPACE["s"], SPACE["m"]
         px = scale_factor(self)
 
-        # --- Kopfzeile: Layout wählen/verwalten, Seite, Speichern --------
+        # --- Kopfzeile: Layout, Seite, Rückgängig, Speichern ------------------
         top = ttk.Frame(self)
         top.pack(fill="x", padx=side, pady=side)
         ttk.Label(top, text="Layout").pack(side="left")
@@ -152,78 +178,100 @@ class LayoutConfigurator(tk.Toplevel):
                 menu.add_command(label=text, command=cmd)
         manage["menu"] = menu
         manage.pack(side="left")
+        seite = ttk.Frame(top)
+        seite.pack(side="left", padx=(side * 2, 0))
         self.side_var = tk.StringVar(value="front")
         for text, value in (("Vorderseite", "front"), ("Rückseite", "back")):
-            ttk.Radiobutton(top, text=text, variable=self.side_var, value=value,
-                            command=self._on_side).pack(side="left", padx=(side * 2, 0))
+            ttk.Radiobutton(seite, text=text, variable=self.side_var, value=value,
+                            style="Segment.Toolbutton",
+                            command=self._on_side).pack(side="left")
+        self.undo_btn = ttk.Button(top, text="↶", width=3, style="Tool.TButton",
+                                   command=self.undo)
+        self.undo_btn.pack(side="left", padx=(side * 2, 2))
+        self.redo_btn = ttk.Button(top, text="↷", width=3, style="Tool.TButton",
+                                   command=self.redo)
+        self.redo_btn.pack(side="left")
+        Tooltip(self.undo_btn, "Rückgängig (Strg+Z)")
+        Tooltip(self.redo_btn, "Wiederholen (Strg+Y)")
+        raster = ttk.Checkbutton(top, text="Raster", variable=self.snap_var,
+                                 command=self._redraw)
+        raster.pack(side="left", padx=side)
+        Tooltip(raster, "Raster anzeigen und Elemente auf 1 mm einrasten")
         ttk.Button(top, text="Schließen", command=self.close).pack(side="right")
         ttk.Button(top, text="Speichern", style="Accent.TButton",
                    command=self.save).pack(side="right", padx=gap)
 
-        # --- Drei Spalten: Elemente | Vorschau | Eigenschaften ------------
+        # --- Drei Spalten: Palette + Ebenen | Arbeitsfläche | Eigenschaften -----
         main = ttk.Frame(self)
         main.pack(fill="both", expand=True, padx=side, pady=(0, side))
-        main.columnconfigure(0, minsize=int(200 * px))
+        main.columnconfigure(0, minsize=int(210 * px))
         main.columnconfigure(1, weight=1)
         main.columnconfigure(2, minsize=int(310 * px))
         main.rowconfigure(0, weight=1)
 
         left = ttk.Frame(main)
         left.grid(row=0, column=0, sticky="nsew")
-        ttk.Label(left, text="Elemente", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(left, text="Hinzufügen", style="Section.TLabel").pack(anchor="w")
         self.new_type_var = tk.StringVar(value="text")
-        add = ttk.Menubutton(left, text="Element hinzufügen")
-        add_menu = tk.Menu(add, tearoff=0)
-        for key, text in ELEMENT_LABELS.items():
-            add_menu.add_command(
-                label=text,
-                command=lambda k=key: (self.new_type_var.set(k), self._add_element()))
-        add["menu"] = add_menu
-        btn_row = ttk.Frame(left)
-        btn_row.pack(side="bottom", fill="x")
-        add.pack(side="bottom", fill="x", pady=gap)
-        btn_row.columnconfigure((0, 1), weight=1, uniform="btn")
-        for i, (text, cmd) in enumerate((
-                ("Duplizieren", self._dup_element), ("Entfernen", self._del_element),
-                ("↑ Hinter", lambda: self._move_element(-1)),
-                ("↓ Vor", lambda: self._move_element(1)))):
-            button = ttk.Button(btn_row, text=text, width=1, command=cmd)
-            button.grid(row=i // 2, column=i % 2, sticky="ew", padx=1, pady=1)
-            if i >= 2:
-                Tooltip(button, "Ebene: nach hinten bzw. nach vorn verschieben")
+        palette = ttk.Frame(left)
+        palette.pack(fill="x", pady=(gap, side))
+        palette.columnconfigure((0, 1), weight=1, uniform="palette")
+        for i, key in enumerate(ELEMENT_LABELS):
+            knopf = ttk.Button(palette, text=f"{ICONS[key]}  {PALETTE_LABELS[key]}", width=1,
+                               style="Palette.TButton",
+                               command=lambda k=key: self._add_type(k))
+            knopf.grid(row=i // 2, column=i % 2, sticky="ew", padx=1, pady=1)
+            Tooltip(knopf, f"{ELEMENT_LABELS[key]} hinzufügen")
+        ttk.Label(left, text="Ebenen", style="Section.TLabel").pack(anchor="w")
         self.listbox = tk.Listbox(left, height=4, width=1, exportselection=False,
                                   highlightthickness=0, activestyle="none")
         self.listbox.pack(fill="both", expand=True, pady=(gap, 0))
         self.listbox.bind("<<ListboxSelect>>", lambda e: self._on_select())
+        wrap_label(ttk.Label(
+            left, style="Muted.TLabel",
+            text="Oben = vorne. Pfeiltasten verschieben, Entf löscht, Strg+D dupliziert."
+        )).pack(fill="x", pady=(gap, 0))
 
         center = ttk.Frame(main)
         center.grid(row=0, column=1, sticky="nsew", padx=side)
-        werkzeug = ttk.Frame(center)
-        werkzeug.pack(fill="x", pady=(0, gap))
-        self.undo_btn = ttk.Button(werkzeug, text="Rückgängig", command=self.undo)
-        self.undo_btn.pack(side="left")
-        self.redo_btn = ttk.Button(werkzeug, text="Wiederholen", command=self.redo)
-        self.redo_btn.pack(side="left", padx=gap)
-        ttk.Checkbutton(werkzeug, text="Raster 1 mm", variable=self.snap_var,
-                        command=self._redraw).pack(side="left", padx=gap)
-        Tooltip(self.undo_btn, "Strg+Z")
-        Tooltip(self.redo_btn, "Strg+Y")
         self.canvas = tk.Canvas(center, width=1, height=1, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<ButtonPress-1>", self._on_canvas_press)
         self.canvas.bind("<B1-Motion>", self._on_canvas_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_canvas_release)
+        self.canvas.bind("<Motion>", self._on_canvas_motion)
+        self.canvas.bind("<Leave>", self._on_canvas_leave)
+        self.canvas.bind("<Double-Button-1>", self._on_canvas_double)
         self.canvas.bind("<Configure>", lambda e: self._redraw())
         self.bind("<Control-z>", lambda e: self.undo())
         self.bind("<Control-y>", lambda e: self.redo())
         self.bind("<Control-Shift-Z>", lambda e: self.redo())
+        self.bind("<Control-d>", self._key_duplicate)
+        self.bind("<Delete>", self._key_delete)
+        self.bind("<Escape>", self._key_escape)
+        for taste, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, -1), ("Down", 0, 1)):
+            self.bind(f"<{taste}>", lambda e, a=dx, b=dy: self._key_nudge(e, a, b, 1.0))
+            self.bind(f"<Shift-{taste}>", lambda e, a=dx, b=dy: self._key_nudge(e, a, b, 5.0))
         self._update_undo_buttons()
 
-        tabs = ttk.Notebook(main)
-        tabs.grid(row=0, column=2, sticky="nsew")
-        element_tab, card_tab = ScrollFrame(tabs), ScrollFrame(tabs)
-        tabs.add(element_tab, text="Element")
-        tabs.add(card_tab, text="Karte und Foto")
+        # Schwebende Mini-Leiste am ausgewählten Element (wie in Canva)
+        self._float = tk.Frame(self.canvas, bd=1, relief="solid")
+        self._float.ui_key = "surface"
+        for text, tip, cmd in (
+                ("⧉", "Duplizieren (Strg+D)", self._dup_element),
+                ("▲", "Eine Ebene nach vorn", lambda: self._move_element(1)),
+                ("▼", "Eine Ebene nach hinten", lambda: self._move_element(-1)),
+                ("✕", "Löschen (Entf)", self._del_element)):
+            knopf = ttk.Button(self._float, text=text, width=3, style="Tool.TButton",
+                               command=cmd)
+            knopf.pack(side="left", padx=1, pady=1)
+            Tooltip(knopf, tip)
+
+        self._tabs = ttk.Notebook(main)
+        self._tabs.grid(row=0, column=2, sticky="nsew")
+        element_tab, card_tab = ScrollFrame(self._tabs), ScrollFrame(self._tabs)
+        self._tabs.add(element_tab, text="Element")
+        self._tabs.add(card_tab, text="Karte und Foto")
         self._build_card_settings(card_tab.inner)
         self._property_scroll = element_tab
         self.property_canvas = element_tab.canvas
@@ -340,6 +388,18 @@ class LayoutConfigurator(tk.Toplevel):
         self.px_label = ttk.Label(new_row("px"), style="Muted.TLabel")
         self.px_label.pack(anchor="w")
 
+        ausrichten = new_row("align_card")
+        ttk.Label(ausrichten, text="Auf Karte ausrichten", style="Muted.TLabel").pack(anchor="w")
+        raster_frame = ttk.Frame(ausrichten)
+        raster_frame.pack(fill="x", pady=(SPACE["xs"], 0))
+        raster_frame.columnconfigure((0, 1, 2), weight=1, uniform="ausrichten")
+        for i, (text, achse, wo) in enumerate((
+                ("Links", "x", "start"), ("Mitte", "x", "mitte"), ("Rechts", "x", "ende"),
+                ("Oben", "y", "start"), ("Mitte", "y", "mitte"), ("Unten", "y", "ende"))):
+            ttk.Button(raster_frame, text=text, width=1, style="Tool.TButton",
+                       command=lambda a=achse, w=wo: self._align_to_card(a, w)
+                       ).grid(row=i // 3, column=i % 3, sticky="ew", padx=1, pady=1)
+
         heading("h_content", "Inhalt")
         self.props["text"] = row("text", "Text", lambda r: ttk.Entry(r, width=8))
         self.props["field"] = row("field", "Feld", lambda r: ttk.Combobox(
@@ -392,8 +452,6 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["visible_var"] = tk.BooleanVar(value=True)
         row("visible", "Sichtbar", lambda r: ttk.Checkbutton(
             r, text="sichtbar", variable=self.props["visible_var"]))
-        ttk.Button(new_row("apply"), text="Werte übernehmen",
-                   command=self._apply_props).pack(fill="x", pady=(SPACE["m"], 0))
 
         for key in ("x", "y", "w", "h", "text", "src", "font_size_pt",
                     "line_spacing", "padding_mm", "border_width_mm", "corner_radius_mm"):
@@ -558,71 +616,122 @@ class LayoutConfigurator(tk.Toplevel):
     # ------------------------------------------------------------------
     # Vorschau
     # ------------------------------------------------------------------
-    def _redraw(self) -> None:
-        self.canvas.delete("all")
-        layout = self.layout
-        try:
-            img = render_side(layout, self.side, self._sample_person(),
-                              self._sample_photo, dpi=PREVIEW_DPI, scale=1.0,
-                              logo=self._profil_logo)
-        except Exception:
+    def _rect_px(self, e: LayoutElement) -> tuple[float, float, float, float]:
+        """Rechteck eines Elements in Canvas-Pixeln."""
+        ox, oy = self._origin
+        k = self._pxmm
+        return (ox + e.x_mm * k, oy + e.y_mm * k,
+                ox + (e.x_mm + e.w_mm) * k, oy + (e.y_mm + e.h_mm) * k)
+
+    def _redraw(self, render: bool = True) -> None:
+        """Zeichnet Karte und Auswahl. ``render=False`` nutzt das zuletzt
+        gerenderte Kartenbild (z. B. nur Auswahl oder Hover geändert)."""
+        canvas = self.canvas
+        cw, ch = canvas.winfo_width(), canvas.winfo_height()
+        if cw < 80 or ch < 80:
             return
+        card_w = float(self.layout.card.get("width_mm", 85.6) or 85.6)
+        card_h = float(self.layout.card.get("height_mm", 53.98) or 53.98)
 
-        cw = max(1, self.canvas.winfo_width())
-        ch = max(1, self.canvas.winfo_height())
-        scale = min(cw / img.width, ch / img.height, 2.5)
-        self._scale = scale
-        scaled = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))))
-        from PIL import ImageTk
+        key = (cw, ch, card_w, card_h)
+        if render or self._render_key != key or self._photo_ref is None:
+            # In der tatsächlichen Anzeigegröße rendern: scharf statt hochskaliert.
+            scale = min((cw - 2 * CANVAS_MARGIN) / (card_w / 25.4 * PREVIEW_DPI),
+                        (ch - 2 * CANVAS_MARGIN) / (card_h / 25.4 * PREVIEW_DPI), 4.0)
+            dpi = max(24, min(int(round(PREVIEW_DPI * max(scale, 0.2))), 300))
+            try:
+                img = render_side(self.layout, self.side, self._sample_person(),
+                                  self._sample_photo, dpi=dpi, scale=1.0,
+                                  logo=self._profil_logo)
+            except Exception:
+                return
+            from PIL import ImageTk
 
-        self._photo_ref = ImageTk.PhotoImage(scaled)
-        ox = (cw - scaled.width) // 2
-        oy = (ch - scaled.height) // 2
-        self._origin = (ox, oy)
-        self.canvas.create_image(ox, oy, image=self._photo_ref, anchor="nw")
+            self._photo_ref = ImageTk.PhotoImage(img)
+            self._pxmm = img.width / card_w
+            self._origin = ((cw - img.width) // 2, (ch - img.height) // 2)
+            self._render_key = key
 
-        # Raster (5-mm-Schritt) über der Karte, wenn aktiviert
+        canvas.delete("all")
+        ox, oy = self._origin
+        breite, hoehe = card_w * self._pxmm, card_h * self._pxmm
+        ui = theme_mod.CURRENT_UI
+        accent = ui.get("accent", "#2563EB")
+        schatten = mix(str(canvas.cget("bg")), "#000000", 0.28)
+        canvas.create_rectangle(ox + 3, oy + 5, ox + breite + 3, oy + hoehe + 5,
+                                fill=schatten, outline="")
+        canvas.create_image(ox, oy, image=self._photo_ref, anchor="nw")
+
+        # Raster (5-mm-Schritt), dezent über der Karte
         if self.snap_var.get():
-            px_per_mm = PREVIEW_DPI / 25.4 * scale
-            card_w = float(self.layout.card.get("width_mm", 85.6))
-            card_h = float(self.layout.card.get("height_mm", 53.98))
-            mm = 5
-            while mm < card_w:
-                x = ox + mm * px_per_mm
-                self.canvas.create_line(x, oy, x, oy + card_h * px_per_mm,
-                                        fill="#94a3b8", dash=(1, 3))
-                mm += 5
-            mm = 5
-            while mm < card_h:
-                y = oy + mm * px_per_mm
-                self.canvas.create_line(ox, y, ox + card_w * px_per_mm, y,
-                                        fill="#94a3b8", dash=(1, 3))
-                mm += 5
+            k = self._pxmm
+            for achse, ende in (("x", card_w), ("y", card_h)):
+                mm = 5.0
+                while mm < ende:
+                    if achse == "x":
+                        canvas.create_line(ox + mm * k, oy, ox + mm * k, oy + hoehe,
+                                           fill="#cbd5e1", dash=(1, 4))
+                    else:
+                        canvas.create_line(ox, oy + mm * k, ox + breite, oy + mm * k,
+                                           fill="#cbd5e1", dash=(1, 4))
+                    mm += 5
 
-        if self.selected is not None and self.selected.visible:
-            e = self.selected
-            x0 = ox + e.x_mm / 25.4 * PREVIEW_DPI * scale
-            y0 = oy + e.y_mm / 25.4 * PREVIEW_DPI * scale
-            x1 = x0 + e.w_mm / 25.4 * PREVIEW_DPI * scale
-            y1 = y0 + e.h_mm / 25.4 * PREVIEW_DPI * scale
-            self.canvas.create_rectangle(x0, y0, x1, y1, outline="#cc0000", width=2,
-                                         dash=(4, 2))
+        # Hover: dünner Rahmen um das Element unter der Maus
+        hover = self._hover
+        if (hover is not None and hover is not self.selected and hover.visible
+                and self._drag_mode is None):
+            canvas.create_rectangle(*self._rect_px(hover), outline=accent, width=1)
 
-        # Canva-Abstandshilfen: Linien mit Wert zwischen den Elementen
-        for h in self._drag_hinweise:
-            px_pro_mm = PREVIEW_DPI / 25.4 * scale
-            gx0 = ox + h.x0 * px_pro_mm
-            gy0 = oy + h.y0 * px_pro_mm
-            gx1 = ox + h.x1 * px_pro_mm
-            gy1 = oy + h.y1 * px_pro_mm
-            self.canvas.create_line(gx0, gy0, gx1, gy1,
-                                    fill="#ec4899", width=2)
+        # Auswahl: Rahmen, Anfasser, Mini-Leiste
+        e = self.selected
+        if e is not None and e.visible:
+            x0, y0, x1, y1 = self._rect_px(e)
+            canvas.create_rectangle(x0, y0, x1, y1, outline=accent, width=2)
+            for hx, hy in self._handle_positions().values():
+                canvas.create_rectangle(hx - HANDLE_PX, hy - HANDLE_PX,
+                                        hx + HANDLE_PX, hy + HANDLE_PX,
+                                        fill="#ffffff", outline=accent, width=2)
+            if self._drag_mode is None:
+                self._float.update_idletasks()
+                fw, fh = self._float.winfo_reqwidth(), self._float.winfo_reqheight()
+                fx = min(max((x0 + x1) / 2, fw / 2 + 4), max(cw - fw / 2 - 4, fw / 2 + 4))
+                if y0 - fh - 16 >= 2:
+                    canvas.create_window(fx, y0 - 14, window=self._float, anchor="s")
+                else:
+                    fy = min(y1 + 14, ch - fh - 2)
+                    canvas.create_window(fx, fy, window=self._float, anchor="n")
+
+        # Canva-Abstandshilfen: die nächstliegenden Abstände beim Ziehen
+        for h in sorted(self._drag_hinweise, key=lambda t: t.abstand)[:4]:
+            k = self._pxmm
+            gx0, gy0, gx1, gy1 = ox + h.x0 * k, oy + h.y0 * k, ox + h.x1 * k, oy + h.y1 * k
+            canvas.create_line(gx0, gy0, gx1, gy1, fill="#ec4899", width=2)
             mx, my = (gx0 + gx1) / 2, (gy0 + gy1) / 2
-            self.canvas.create_rectangle(mx - 24, my - 10, mx + 24, my + 10,
-                                         fill="#ffffff", outline="#ec4899")
-            self.canvas.create_text(mx, my, text=f"{h.abstand:g} mm",
-                                    fill="#be185d",
-                                    font=("Segoe UI", 9))
+            text = f"{h.abstand:g}"
+            halb = 4 * len(text) + 7
+            canvas.create_rectangle(mx - halb, my - 8, mx + halb, my + 8,
+                                    fill="#ec4899", outline="")
+            canvas.create_text(mx, my, text=text, fill="#ffffff", font=("Segoe UI", 8, "bold"))
+
+    def _handle_positions(self) -> dict[str, tuple[float, float]]:
+        """Anfasser des ausgewählten Elements in Canvas-Pixeln."""
+        e = self.selected
+        if e is None or not e.visible:
+            return {}
+        x0, y0, x1, y1 = self._rect_px(e)
+        xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+        punkte = {"nw": (x0, y0), "ne": (x1, y0), "se": (x1, y1), "sw": (x0, y1)}
+        if x1 - x0 >= 28:
+            punkte.update({"n": (xm, y0), "s": (xm, y1)})
+        if y1 - y0 >= 28:
+            punkte.update({"w": (x0, ym), "e": (x1, ym)})
+        return punkte
+
+    def _handle_at(self, x: float, y: float) -> str | None:
+        for name, (hx, hy) in self._handle_positions().items():
+            if abs(x - hx) <= HANDLE_PX + 3 and abs(y - hy) <= HANDLE_PX + 3:
+                return name
+        return None
 
     # ------------------------------------------------------------------
     # Elementliste
@@ -630,41 +739,49 @@ class LayoutConfigurator(tk.Toplevel):
     def _elements(self) -> list[LayoutElement]:
         return self.layout.elements(self.side)
 
+    def _element_label(self, e: LayoutElement) -> str:
+        """Lesbarer Ebenenname mit Symbol (Canva-Stil)."""
+        if e.type == "kreuz":
+            field = str(e.field or "")
+            if field.startswith("berechtigungen."):
+                detail = field.split(".", 1)[1]
+            elif field in LEGACY_LIST_FIELDS:
+                detail = str(e.extra.get("schluessel", "") or e.text or field)
+            elif field.startswith("extras."):
+                detail = field.split(".", 1)[1]
+            else:
+                detail = field or e.text or "Kreuz (statisch)"
+        elif e.type == "image":
+            detail = Path(e.src).name if e.src else "Bild"
+        else:
+            detail = (e.text or e.field or "").replace("\n", " ").strip() or \
+                PALETTE_LABELS.get(e.type, e.type)
+        if len(detail) > 26:
+            detail = detail[:25] + "…"
+        return f"{ICONS.get(e.type, '•')}  {detail}" + ("" if e.visible else "  (verborgen)")
+
     def _refresh_element_list(self) -> None:
         self.listbox.delete(0, "end")
-        for e in self._elements():
-            label = ELEMENT_LABELS.get(e.type, e.type)
-            if e.type == "kreuz":
-                field = str(e.field or "")
-                if field.startswith("berechtigungen."):
-                    detail = field.split(".", 1)[1]
-                elif field in LEGACY_LIST_FIELDS:
-                    detail = str(e.extra.get("schluessel", "") or e.text or field)
-                elif field.startswith("extras."):
-                    detail = f"Excel: {field.split('.', 1)[1]}"
-                else:
-                    detail = field or e.text or "statisch"
-            else:
-                detail = e.text or e.field or e.src or ""
-            if len(detail) > 18:
-                detail = detail[:17] + "…"
-            mark = "" if e.visible else " (verborgen)"
-            self.listbox.insert("end", f"{label}: {detail}{mark}")
-        if self.selected in self._elements():
-            index = self._elements().index(self.selected)
+        elemente = self._elements()
+        # Wie in Canva: oberstes Element = vorderste Ebene
+        for e in reversed(elemente):
+            self.listbox.insert("end", self._element_label(e))
+        if self.selected in elemente:
+            index = len(elemente) - 1 - elemente.index(self.selected)
             self.listbox.selection_clear(0, "end")
             self.listbox.selection_set(index)
+            self.listbox.see(index)
 
     def _on_select(self) -> None:
         selection = self.listbox.curselection()
         if not selection:
             return
-        index = selection[0]
         elements = self._elements()
-        if index < len(elements):
+        index = len(elements) - 1 - selection[0]
+        if 0 <= index < len(elements):
             self.selected = elements[index]
             self._load_props()
-            self._redraw()
+            self._redraw(render=False)
 
     # ------------------------------------------------------------------
     # Eigenschaften laden/schreiben
@@ -781,6 +898,27 @@ class LayoutConfigurator(tk.Toplevel):
     # ------------------------------------------------------------------
     # Elementaktionen
     # ------------------------------------------------------------------
+    def _add_type(self, type_name: str) -> None:
+        self.new_type_var.set(type_name)
+        self._add_element()
+
+    def _align_to_card(self, achse: str, wo: str) -> None:
+        """Element an einer Kartenkante bzw. mittig ausrichten."""
+        e = self.selected
+        if e is None:
+            return
+        card_w = float(self.layout.card.get("width_mm", 85.6))
+        card_h = float(self.layout.card.get("height_mm", 53.98))
+        gesamt, groesse = (card_w, e.w_mm) if achse == "x" else (card_h, e.h_mm)
+        wert = {"start": 0.0, "mitte": (gesamt - groesse) / 2, "ende": gesamt - groesse}[wo]
+        self._push_undo()
+        if achse == "x":
+            e.x_mm = round(wert, 2)
+        else:
+            e.y_mm = round(wert, 2)
+        self._load_props()
+        self._redraw()
+
     def _add_element(self) -> None:
         self._push_undo()
         type_name = self.new_type_var.get()
@@ -796,6 +934,11 @@ class LayoutConfigurator(tk.Toplevel):
             element.w_mm, element.h_mm = 3.0, 3.0
             element.border_color = "#333333"
             element.border_width_mm = 0.3
+        # Neues Element mittig auf die Karte setzen (wie in Canva)
+        card_w = float(self.layout.card.get("width_mm", 85.6))
+        card_h = float(self.layout.card.get("height_mm", 53.98))
+        element.x_mm = round(max(0.0, (card_w - element.w_mm) / 2), 1)
+        element.y_mm = round(max(0.0, (card_h - element.h_mm) / 2), 1)
         self._elements().append(element)
         self.selected = element
         self._refresh_element_list()
@@ -841,68 +984,174 @@ class LayoutConfigurator(tk.Toplevel):
         self._redraw()
 
     # ------------------------------------------------------------------
-    # Canvas-Maus (Drag & Drop)
+    # Canvas-Maus (Auswahl, Verschieben, Skalieren) und Tastatur
     # ------------------------------------------------------------------
     def _hit_test(self, cx: float, cy: float) -> LayoutElement | None:
-        ox, oy = getattr(self, "_origin", (0, 0))
-        scale = getattr(self, "_scale", 1.0)
-        mm_x = (cx - ox) / (PREVIEW_DPI / 25.4 * scale)
-        mm_y = (cy - oy) / (PREVIEW_DPI / 25.4 * scale)
+        ox, oy = self._origin
+        mm_x = (cx - ox) / self._pxmm
+        mm_y = (cy - oy) / self._pxmm
         for e in reversed(self._elements()):
             if e.visible and e.x_mm <= mm_x <= e.x_mm + e.w_mm and e.y_mm <= mm_y <= e.y_mm + e.h_mm:
                 return e
         return None
 
     def _on_canvas_press(self, event) -> None:
-        element = self._hit_test(event.x, event.y)
+        self.canvas.focus_set()
+        handle = self._handle_at(event.x, event.y)
+        element = self.selected if handle else self._hit_test(event.x, event.y)
         self.selected = element
-        self._drag_start = (event.x, event.y)
+        self._drag_mode = handle or ("move" if element is not None else None)
+        self._press = (event.x, event.y)
         self._drag_pushed = False
+        if element is not None:
+            self._press_rect = (element.x_mm, element.y_mm, element.w_mm, element.h_mm)
         self._load_props()
         self._refresh_element_list()
-        self._redraw()
+        self._redraw(render=False)
+
+    def _snap_move(self, e: LayoutElement, x: float, y: float) -> tuple[float, float]:
+        """Canva-Prinzip: zuerst auf vorhandene Abstände einrasten, sonst aufs Raster."""
+        rect = (x, y, e.w_mm, e.h_mm)
+        andere = [(o.x_mm, o.y_mm, o.w_mm, o.h_mm) for o in self._elements() if o is not e]
+        x_kanten, y_kanten = nachbar_kanten(*rect, andere)
+        x_ref, y_ref = referenz_abstaende([rect] + andere)
+        x_s = schnapp_achse(x, x_kanten, x_ref, e.w_mm)
+        y_s = schnapp_achse(y, y_kanten, y_ref, e.h_mm)
+        if x_s is not None:
+            x = x_s
+        elif self.snap_var.get():
+            x = round(x)
+        if y_s is not None:
+            y = y_s
+        elif self.snap_var.get():
+            y = round(y)
+        return round(x, 2), round(y, 2)
 
     def _on_canvas_drag(self, event) -> None:
-        if self.selected is None or self._drag_start is None:
+        e = self.selected
+        if e is None or self._drag_mode is None or self._press is None:
             return
         if not self._drag_pushed:
             self._push_undo()          # genau ein Rückgängig-Schritt je Ziehen
             self._drag_pushed = True
-        scale = getattr(self, "_scale", 1.0)
-        dx_mm = (event.x - self._drag_start[0]) / (PREVIEW_DPI / 25.4 * scale)
-        dy_mm = (event.y - self._drag_start[1]) / (PREVIEW_DPI / 25.4 * scale)
-        self.selected.x_mm = round(self.selected.x_mm + dx_mm, 2)
-        self.selected.y_mm = round(self.selected.y_mm + dy_mm, 2)
-        # Canva-Prinzip: zuerst auf vorhandene Abstände einrasten,
-        # sonst (wenn aktiviert) auf das 1-mm-Raster.
-        rect = (self.selected.x_mm, self.selected.y_mm,
-                self.selected.w_mm, self.selected.h_mm)
-        andere = [(e.x_mm, e.y_mm, e.w_mm, e.h_mm)
-                  for e in self._elements() if e is not self.selected]
-        x_kanten, y_kanten = nachbar_kanten(*rect, andere)
-        x_ref, y_ref = referenz_abstaende([rect] + andere)
-        x_s = schnapp_achse(self.selected.x_mm, x_kanten, x_ref, self.selected.w_mm)
-        y_s = schnapp_achse(self.selected.y_mm, y_kanten, y_ref, self.selected.h_mm)
-        if x_s is not None:
-            self.selected.x_mm = x_s
-        elif self.snap_var.get():
-            self.selected.x_mm = round(self.selected.x_mm)
-        if y_s is not None:
-            self.selected.y_mm = y_s
-        elif self.snap_var.get():
-            self.selected.y_mm = round(self.selected.y_mm)
-        self._drag_hinweise = abstands_hinweise(
-            self.selected.x_mm, self.selected.y_mm,
-            self.selected.w_mm, self.selected.h_mm, andere)
-        self._drag_start = (event.x, event.y)
+        # Immer relativ zum Startzustand rechnen: kein Hängenbleiben am Raster.
+        dx = (event.x - self._press[0]) / self._pxmm
+        dy = (event.y - self._press[1]) / self._pxmm
+        x0, y0, w0, h0 = self._press_rect
+        mode = self._drag_mode
+        if mode == "move":
+            e.x_mm, e.y_mm = self._snap_move(e, x0 + dx, y0 + dy)
+            andere = [(o.x_mm, o.y_mm, o.w_mm, o.h_mm)
+                      for o in self._elements() if o is not e]
+            self._drag_hinweise = abstands_hinweise(e.x_mm, e.y_mm, e.w_mm, e.h_mm, andere)
+        else:
+            links, oben, rechts, unten = x0, y0, x0 + w0, y0 + h0
+            raster = (lambda v: round(v)) if self.snap_var.get() else (lambda v: v)
+            if "w" in mode:
+                links = raster(links + dx)
+            if "e" in mode:
+                rechts = raster(rechts + dx)
+            if "n" in mode:
+                oben = raster(oben + dy)
+            if "s" in mode:
+                unten = raster(unten + dy)
+            if rechts - links < MIN_SIZE_MM:
+                if "w" in mode:
+                    links = rechts - MIN_SIZE_MM
+                else:
+                    rechts = links + MIN_SIZE_MM
+            if unten - oben < MIN_SIZE_MM:
+                if "n" in mode:
+                    oben = unten - MIN_SIZE_MM
+                else:
+                    unten = oben + MIN_SIZE_MM
+            e.x_mm, e.y_mm = round(links, 2), round(oben, 2)
+            e.w_mm, e.h_mm = round(rechts - links, 2), round(unten - oben, 2)
+            self._drag_hinweise = []
         self._load_props()
         self._redraw()
 
     def _on_canvas_release(self, _event) -> None:
-        self._drag_start = None
+        self._press = None
+        self._drag_mode = None
         self._drag_pushed = False
         self._drag_hinweise = []
+        self._refresh_element_list()
+        self._redraw(render=False)
+
+    def _on_canvas_motion(self, event) -> None:
+        if self._drag_mode is not None:
+            return
+        handle = self._handle_at(event.x, event.y)
+        hit = None if handle else self._hit_test(event.x, event.y)
+        if handle:
+            cursor = HANDLE_CURSORS[handle]
+        elif hit is not None:
+            cursor = "fleur" if hit is self.selected else "hand2"
+        else:
+            cursor = ""
+        self.canvas.configure(cursor=cursor)
+        if hit is not self._hover:
+            self._hover = hit
+            self._redraw(render=False)
+
+    def _on_canvas_leave(self, _event) -> None:
+        if self._hover is not None and self._drag_mode is None:
+            self._hover = None
+            self._redraw(render=False)
+
+    def _on_canvas_double(self, _event) -> None:
+        """Doppelklick: direkt zum Text bzw. Feld des Elements springen."""
+        e = self.selected
+        if e is None:
+            return
+        self._tabs.select(0)
+        ziel = self.props["text"] if e.type == "text" else self.props["field"]
+        if e.type in ("text", "field", "kreuz"):
+            ziel.focus_set()
+            if isinstance(ziel, ttk.Entry):
+                ziel.select_range(0, "end")
+
+    def _in_eingabe(self, arrows: bool = False) -> bool:
+        """True, wenn der Fokus in einem Eingabefeld liegt (Tasten gehören dann dem Feld)."""
+        try:
+            widget = self.focus_get()
+        except KeyError:
+            return True
+        if widget is None:
+            return False
+        klassen = {"Entry", "TEntry", "TCombobox", "Text", "Spinbox", "TSpinbox"}
+        if arrows:
+            klassen |= {"Listbox", "Treeview"}
+        return widget.winfo_class() in klassen
+
+    def _key_delete(self, _event=None) -> None:
+        if not self._in_eingabe():
+            self._del_element()
+
+    def _key_duplicate(self, _event=None) -> str | None:
+        if self._in_eingabe():
+            return None
+        self._dup_element()
+        return "break"
+
+    def _key_escape(self, _event=None) -> None:
+        if self.selected is not None and not self._in_eingabe():
+            self.selected = None
+            self._load_props()
+            self._refresh_element_list()
+            self._redraw(render=False)
+
+    def _key_nudge(self, _event, dx: int, dy: int, schritt: float) -> str | None:
+        e = self.selected
+        if e is None or self._in_eingabe(arrows=True):
+            return None
+        self._push_undo(coalesce=True)
+        e.x_mm = round(e.x_mm + dx * schritt, 2)
+        e.y_mm = round(e.y_mm + dy * schritt, 2)
+        self._load_props()
         self._redraw()
+        return "break"
 
     # ------------------------------------------------------------------
     # Undo/Redo

@@ -16,6 +16,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
   Die Berechtigungswerte werden explizit pro Person gespeichert und bleiben
   zusätzlich für ältere Layouts kompatibel.
 
+## [1.12.0] – 2026-12-21
+
+### Geändert
+- **Layout-Editor im Canva-Stil**: Palette „Hinzufügen“ mit Symbolen, Ebenenliste mit
+  lesbaren Namen (oben = vorne), scharfe und größere Vorschau mit Schatten,
+  Auswahlrahmen mit **Anfassern zum Skalieren**, schwebende Mini-Leiste
+  (Duplizieren, Ebene, Löschen), Hover-Hervorhebung, Doppelklick zum Bearbeiten,
+  Seitenumschalter Vorder-/Rückseite, „Auf Karte ausrichten“.
+- **Tastatur**: Pfeiltasten (1 mm, mit Umschalt 5 mm), Entf, Strg+D, Esc.
+- Neue Elemente erscheinen mittig auf der Karte; der Button „Werte übernehmen“ entfällt
+  (Änderungen gelten sofort).
+- Abstandshilfen zeigen nur noch die nächstliegenden Abstände als kompakte Markierung.
+
+### Behoben
+- Verschieben mit aktivem Raster blieb bei kleinen Mausbewegungen hängen.
+
 ## [1.11.1] – 2026-12-21
 
 ### Behoben
