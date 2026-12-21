@@ -18,10 +18,11 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from ..excel_parser import norm_key
 from ..models import DYNAMIC_FIELDS, CardLayout, LayoutElement, Person
 from ..profiles_io import export_layout, import_layout, save_profile
 from ..rendering import _is_wahrwert as _ist_wahr
-from ..rendering import available_font_families, render_side
+from ..rendering import available_font_families, render_side, schluessel_vorschlag
 from .common import ColorButton, LabeledEntry, mm_to_px_str
 from .guides import abstands_hinweise, nachbar_kanten, referenz_abstaende, schnapp_achse
 
@@ -287,7 +288,10 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_btn"] = row("Rahmenfarbe:", lambda r: ColorButton(r, "", allow_empty=True))
         self.props["border_width_mm"] = row("Rahmenstärke:", lambda r: ttk.Entry(r, width=8))
         self.props["corner_radius_mm"] = row("Rundung:", lambda r: ttk.Entry(r, width=8))
-        self.props["schluessel"] = row("Schlüssel:", lambda r: ttk.Entry(r))
+        self.props["schluessel"] = row("Berechtigung:", lambda r: ttk.Combobox(r))
+        self.props["schluessel_status"] = ttk.Label(
+            frame, text="", wraplength=300, justify="left", foreground="#555555")
+        self.props["schluessel_status"].pack(fill="x", padx=(18, 4), pady=(0, 4))
         self.props["marke"] = row("Marke:", lambda r: ttk.Combobox(
             r, values=("kreuz", "haken", "punkt")))
         self.props["checked_var"] = tk.BooleanVar(value=False)
@@ -314,6 +318,8 @@ class LayoutConfigurator(tk.Toplevel):
             widget.bind("<FocusOut>", lambda e: self._apply_props())
         for key in ("field", "font_family", "align", "valign", "marke"):
             self.props[key].bind("<<ComboboxSelected>>", lambda e: self._apply_props())
+        self.props["schluessel"].bind(
+            "<<ComboboxSelected>>", lambda e: self._on_berechtigung_gewaehlt())
         for key in ("bold_var", "italic_var", "wrap_var", "visible_var", "checked_var"):
             self.props[key].trace_add("write", lambda *_a: self._apply_props())
         for key in ("color_btn", "fill_btn", "border_btn"):
@@ -466,6 +472,51 @@ class LayoutConfigurator(tk.Toplevel):
     # ------------------------------------------------------------------
     # Eigenschaften laden/schreiben
     # ------------------------------------------------------------------
+    def _berechtigung_namen(self) -> list[str]:
+        try:
+            eintraege = self.settings.berechtigungen or []
+        except Exception:
+            return []
+        return [str(b.get("name", "")).strip() for b in eintraege
+                if str(b.get("name", "")).strip()]
+
+    def _update_schluessel_status(self, e: LayoutElement | None = None) -> None:
+        """Statuszeile: Passt der Schlüssel zu einer Berechtigung der Tabelle?"""
+        label = self.props.get("schluessel_status")
+        if label is None:
+            return
+        e = e or self.selected
+        if e is None or e.type != "kreuz":
+            label.configure(text="", foreground="#555555")
+            return
+        namen = self._berechtigung_namen()
+        effektiv = str(e.extra.get("schluessel", "")).strip() or e.text.strip()
+        if not effektiv:
+            label.configure(
+                text="Keine Berechtigung gewählt – bitte oben auswählen, "
+                     "sonst bleibt das Kästchen leer.",
+                foreground="#b3261e")
+            return
+        ziel = norm_key(effektiv)
+        treffer = next((n for n in namen if norm_key(n) == ziel), None)
+        if treffer:
+            label.configure(
+                text=f"Zugeordnet: „{treffer}“ (aus Einstellungen → Berechtigungen).",
+                foreground="#1a7f37")
+        else:
+            label.configure(
+                text=f"„{effektiv}“ ist keine Berechtigung aus Einstellungen → "
+                     f"Berechtigungen – das Kästchen bleibt leer, bis der Name passt.",
+                foreground="#b3261e")
+
+    def _on_berechtigung_gewaehlt(self) -> None:
+        """Berechtigung gewählt: Feld leeren → automatisch an flex_items koppeln."""
+        e = self.selected
+        if (e is not None and e.type == "kreuz"
+                and not self.props["field"].get().strip()):
+            self.props["field"].set("flex_items")
+        self._apply_props()
+
     def _load_props(self) -> None:
         e = self.selected
         if e is None:
@@ -505,8 +556,8 @@ class LayoutConfigurator(tk.Toplevel):
         self.props["border_width_mm"].insert(0, f"{e.border_width_mm:.2f}")
         self.props["corner_radius_mm"].delete(0, "end")
         self.props["corner_radius_mm"].insert(0, f"{e.corner_radius_mm:.1f}")
-        self.props["schluessel"].delete(0, "end")
-        self.props["schluessel"].insert(0, str(e.extra.get("schluessel", "")))
+        self.props["schluessel"].configure(values=self._berechtigung_namen())
+        self.props["schluessel"].set(str(e.extra.get("schluessel", "")))
         self.props["marke"].set(str(e.extra.get("marke", "kreuz")))
         self.props["checked_var"].set(_ist_wahr(str(e.extra.get("checked", ""))))
         self.props["visible_var"].set(e.visible)
@@ -559,6 +610,7 @@ class LayoutConfigurator(tk.Toplevel):
         e.visible = bool(self.props["visible_var"].get())
         self.px_label.configure(
             text=f"{mm_to_px_str(e.w_mm, 300)} x {mm_to_px_str(e.h_mm, 300)} px")
+        self._update_schluessel_status(e)
         self._refresh_element_list()
         self._redraw()
 
@@ -576,10 +628,12 @@ class LayoutConfigurator(tk.Toplevel):
         elif type_name == "photo":
             element.w_mm, element.h_mm = 27.0, 36.0
         elif type_name == "kreuz":
-            element.field = ""
+            element.field = "flex_items"
             element.w_mm, element.h_mm = 3.0, 3.0
             element.border_color = "#333333"
             element.border_width_mm = 0.3
+            element.extra["schluessel"] = schluessel_vorschlag(
+                self._elements(), element, self._berechtigung_namen())
         self._elements().append(element)
         self.selected = element
         self._refresh_element_list()

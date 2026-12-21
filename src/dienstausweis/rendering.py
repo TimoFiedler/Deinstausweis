@@ -256,6 +256,48 @@ def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
     return _is_wahrwert(person.field_value(feld))
 
 
+def schluessel_vorschlag(
+    elemente: list[LayoutElement], element: LayoutElement,
+    namen: tuple[str, ...] | list[str] = (),
+) -> str:
+    """Schlägt den Berechtigungs-Schlüssel für ein Kreuz-Element vor.
+
+    1. Passender Text rechts neben dem Kästchen (gleiche Höhe) – steht ein
+       Name der Zuordnungstabelle dafür bereit, wird dieser genommen.
+    2. Sonst der erste noch nicht belegte Name der Tabelle.
+    """
+    best_text, best_dist = "", None
+    for e in elemente:
+        if e is element or e.type != "text" or not e.visible:
+            continue
+        text = (e.text or "").strip()
+        if not text:
+            continue
+        oben = max(e.y_mm, element.y_mm)
+        unten = min(e.y_mm + e.h_mm, element.y_mm + element.h_mm)
+        if unten <= oben:
+            continue
+        dx = e.x_mm - (element.x_mm + element.w_mm)
+        if dx < -(element.w_mm or 3.0):
+            continue
+        dist = abs(e.y_mm - element.y_mm)
+        if best_dist is None or dist < best_dist:
+            best_text, best_dist = text, dist
+    namen = [str(n).strip() for n in namen if str(n).strip()]
+    if best_text:
+        ziel = norm_key(best_text)
+        for n in namen:
+            if norm_key(n) == ziel:
+                return n
+        return best_text
+    belegt = {norm_key(str(e.extra.get("schluessel", ""))) for e in elemente
+              if e.type == "kreuz" and str(e.extra.get("schluessel", "")).strip()}
+    for n in namen:
+        if norm_key(n) not in belegt:
+            return n
+    return namen[0] if namen else ""
+
+
 def _zusatzhoehe_px(element: LayoutElement, person: Person | None, dpi: int) -> int:
     """Zusätzliche Höhe in px, die der Text UNTER sein Element hinaus braucht.
 

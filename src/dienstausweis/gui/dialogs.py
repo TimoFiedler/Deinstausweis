@@ -530,8 +530,10 @@ class SettingsDialog(tk.Toplevel):
 
         ttk.Label(frame, text="Tipp: Spalte und Werte über die Vorschau auswählen "
                               "und mit „als gesetzt“/„als nicht gesetzt“ zuordnen. "
-                              "Gesetzte Berechtigungen steuern die Kreuz-Elemente auf "
-                              "der Rückseite (Feld „flex_items“, Schlüssel = Name).",
+                              "Welches Kästchen zu welcher Berechtigung gehört, legen "
+                              "Sie im Layout-Konfigurator fest: Kreuz-Element anklicken "
+                              "und oben „Berechtigung“ auswählen – die Auswahlliste "
+                              "zeigt genau die Namen dieser Tabelle.",
                   wraplength=880).pack(anchor="w", pady=(8, 0))
 
         # ---- Logik ----
