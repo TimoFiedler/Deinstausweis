@@ -32,22 +32,6 @@ DEFAULT_COLUMN_SYNONYMS: dict[str, list[str]] = {
     ],
 }
 
-# FLEX: Spaltenname -> Anzeigetext auf der Rückseite (wenn Zelle == 1).
-# Leer lassen, damit der Spaltenname selbst angezeigt wird.
-DEFAULT_FLEX_LABELS: dict[str, str] = {}
-
-# LÄNDERBAHN: Abkürzung -> Klartext (konfigurierbar).
-DEFAULT_ABBR_LABELS: dict[str, str] = {
-    "KF": "Kraftfahrer",
-    "DL": "Dienstleiter",
-    "SL": "Schichtleiter",
-    "SCH": "Schaffner",
-    "SE": "Servicekraft",
-    "SIC": "Sicherheitsdienst",
-    "T": "Technik",
-    "V": "Verwaltung",
-}
-
 DEFAULT_OUTPUT: dict[str, Any] = {
     "target_dir": "",                # "" = Ausgabe-Ordner aus dem Hauptfenster
     "front_filename": "Front.pdf",
@@ -83,10 +67,7 @@ DEFAULTS: dict[str, Any] = {
     "sort_order": "name",            # name | dateiname | excel
     "window_geometry": "",           # zuletzt gewählte Fenstergröße/-position
     "crop_overrides": {},            # manuelle Zuschnittkorrekturen: Dateiname -> {offset_x, offset_y, zoom}
-    "resolve_abbreviations": True,   # Abkürzungen als Klartext anzeigen
     "column_synonyms": DEFAULT_COLUMN_SYNONYMS,
-    "flex_labels": DEFAULT_FLEX_LABELS,
-    "abbr_labels": DEFAULT_ABBR_LABELS,
     # Zuordnungstabelle Berechtigungen: pro Berechtigung festlegen, aus
     # welcher Excel-Spalte sie gelesen wird und welche Werte 'gesetzt'/
     # 'nicht gesetzt' bedeuten (Reiter "Berechtigungen" in den Einstellungen)
@@ -141,6 +122,9 @@ class AppSettings:
             self.data = _deep_merge(DEFAULTS, raw)
         except (OSError, json.JSONDecodeError, TypeError):
             self.data = copy.deepcopy(DEFAULTS)
+        # Entfernte Optionen aus alten Dateien werden ignoriert (Kompatibilität)
+        for veraltet in ("flex_labels", "abbr_labels", "resolve_abbreviations"):
+            self.data.pop(veraltet, None)
 
     def save(self) -> None:
         with self._lock:
@@ -177,14 +161,6 @@ class AppSettings:
     @property
     def column_synonyms(self) -> dict[str, list[str]]:
         return self.data.setdefault("column_synonyms", copy.deepcopy(DEFAULT_COLUMN_SYNONYMS))
-
-    @property
-    def flex_labels(self) -> dict[str, str]:
-        return self.data.setdefault("flex_labels", {})
-
-    @property
-    def abbr_labels(self) -> dict[str, str]:
-        return self.data.setdefault("abbr_labels", copy.deepcopy(DEFAULT_ABBR_LABELS))
 
     @property
     def berechtigungen(self) -> list:

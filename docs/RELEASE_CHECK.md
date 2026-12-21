@@ -77,6 +77,84 @@ einem 8-Kern-PC steht aus (siehe offene Punkte).
 - [ ] **Performance auf Mehrkern-PCs**: Trend begründet (cv2 nutzt wenige
   Kerne intern), Messung auf 8+ Kernen fehlt (Sandbox hat 2).
 
+## Nachtrag v1.9.0 (2026-12-14)
+
+**Beauftragt:** „Er setzt keine Hacken – fixe das“ (mit `Back.pdf`) plus
+Excel-Live-Vorschau in den Einstellungen: Spalten aktiv auswählen, Werte als
+gesetzt/nicht gesetzt zuordnen, daraus erkennen, wer welche Berechtigung hat.
+
+### Analyse „keine Hacken“
+
+- Das mitgelieferte Layout (`Vlexx1.json`) enthält auf der Rückseite **11
+  Elemente, aber keine einzige „Kreuz (Berechtigung)“-Komponente** – nur die
+  Textzeilen und die Fußzeile. Kästchen sind eigene Layout-Elemente; ohne sie
+  kann die Anwendung nichts anhaken (die Texte selbst erscheinen korrekt).
+- **Behoben:** Korrigierte Datei `Vlexx1.json` erzeugt (die 6 Kästchen aus
+  `examples/layout_vlexx.json` passend zu den Zeilen ergänzt). Sichtprobe:
+  Kästchen erscheinen, Marken sitzen bei genau den Personen/Berechtigungen,
+  die als gesetzt erkannt werden (Pixel-Prüfung je Kästchen).
+- Zusätzlich: Kreuz-Schlüssel-Suche ist jetzt tolerant (Groß/Klein,
+  Leerzeichen, Umlaute) – Namensabweichungen zwischen Layout-Schlüssel und
+  Excel-Werten führen nicht mehr zu leeren Kästchen.
+
+### Neu: Excel-Live-Vorschau
+
+Seite „Berechtigungen“ zeigt rechts die echten Daten der Mitarbeiter.xlsx
+(Datei/Blatt wählen), links die Werteliste der gewählten Spalte. Zellwerte
+werden per Klick „gesetzt“/„nicht gesetzt“/„Standard“ zugeordnet; die Spalte
+„✓“ zeigt live, wer welche Berechtigung hat. Ausgewertet wird mit derselben
+Funktion wie beim Einlesen (`wert_ist_gesetzt`) – Vorschau = Ergebnis.
+
+### Prüfungen
+
+222 automatische Tests (neu u. a. `wert_ist_gesetzt`, `spalte_index`,
+`spaltenwerte`, `lese_vorschau`, normalisierte Kreuz-Schlüssel), ruff/mypy
+sauber, Self-Test **25/25**, Sichtprobe des korrigierten Layouts (Bild +
+Pixel-Nachweis der Marken).
+
+### Offene Punkte
+
+1. **Bitte selbst kontrollieren:** In der Live-Vorschau die echte
+   Mitarbeiter.xlsx laden und prüfen, ob alle Zeilen/Spalten wie erwartet
+   erscheinen und die „✓“-Spalte die richtigen Personen markiert. Die echte
+   Datei wurde von uns nie gesehen.
+2. **Das eigene Layout austauschen:** Die korrigierte `Vlexx1.json` (mit
+   Kästchen) im Layout-Konfigurator importieren bzw. die Kästchen wie im
+   Handbuch nachlegen – die aktuelle eigene Datei enthält keine.
+3. Manueller Windows-Sichttest der neuen Seite (Vorschau-Breite,
+   Mehrfachauswahl der Werte, DPI 150 %).
+
+## Nachtrag v1.8.0 (2026-12-14)
+
+**Beauftragt:** Einstellungen aufräumen – „Allgemein“ bleibt, „Oberfläche“ wird
+eingebettet, „FLEX 0/1“ und „Abkürzungen“ fliegen komplett raus (Reiter **und**
+Funktion, so gewählt); das Ganze als **Seitenmenü** und allgemein schöner.
+
+### Durchgeführt
+
+- **Seitenmenü:** Die Einstellungen nutzen links eine Menüleiste (Allgemein,
+  Logo, Spaltenzuordnung, Berechtigungen, Ausgabe, Log) mit hervorgehobenem
+  aktiven Eintrag, Hover-Effekt und Trennlinie; rechts steht der Inhalt mit
+  Seitenüberschrift und Beschreibung. „Oberfläche“ (Farbschema, Schriftgröße)
+  ist ein Abschnitt der Seite „Allgemein“. Der GUI-Smoke der Build-CI klickt
+  alle Seiten durch.
+- **Komplett entfernt:** 0/1-Spalten-Umbenennung (`flex_labels`) und
+  Abkürzungs-Auflösung (`abbr_labels`, `resolve_abbreviations`) samt Reitern,
+  Parser-Auswertung und Self-Test-Prüfung. Alte Einträge in `settings.json`
+  werden beim Laden entfernt (ignoriert, aber abwärtskompatibel). Ersatz für
+  benannte Berechtigungen: Seite „Berechtigungen“ (Name = Anzeigetext).
+  `kuerzel_klartext` bleibt als Feld erhalten (zeigt die Abkürzungen selbst).
+- **Prüfungen:** 216 automatische Tests grün, ruff und mypy sauber,
+  Self-Test **25/25** (eine Prüfung weniger – die entfallene FLEX-Zuordnung).
+
+### Offene Punkte
+
+1. **Manueller Sichttest des neuen Einstellungs-Dialogs unter Windows**
+   (Hochkontrast, DPI 150 %): Seitenmenü, Farbwechsel Hell/Dunkel wirken auf
+   das Menü, alle Seiten sind bedienbar. Der Linux-GUI-Smoke und der
+   Windows-Build-Smoke decken Funktion ab, nicht die Optik.
+2. Wie bisher: reale `VLEXX-Mitarbeiter.xlsx` nie gesehen (siehe Nachtrag 1.7.0).
+
 ## Nachtrag v1.7.0 (2026-12-14)
 
 **Beauftragt:** Berechtigungen korrekt aus der Excel lesen; neuer

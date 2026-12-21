@@ -35,7 +35,7 @@ Deinstausweis/
 │   ├── pdfout.py                 # Seitenraster, PDFs, Duplex, Einzeldateien
 │   ├── status.py                 # Statuszeilen + CSV-Export
 │   ├── pipeline.py               # Orchestrierung eines Laufs
-│   ├── selftest.py               # Testdaten + 26 Prüfungen + Bericht
+│   ├── selftest.py               # Testdaten + 25 Prüfungen + Bericht
 │   └── gui/
 │       ├── common.py             # DnD, Farbwahl, Eingabefelder
 │       ├── theme.py              # Farbschema der Oberfläche (hell/dunkel/frei)
@@ -117,15 +117,12 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
   "photo_formats": [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"],
   "matching_threshold": 0.62,
   "sort_order": "name",
-  "resolve_abbreviations": true,
   "column_synonyms": {
     "nachname": ["nachname", "name", "familienname"],
     "vorname": ["vorname", "firstname"],
     "zugehoerigkeit": ["zugehoerigkeit", "bereich", "abteilung"],
     "personalnummer": ["personalnummer", "persnr", "id"]
   },
-  "flex_labels": { "Kraftfahrer": "Kraftführer (Kf)" },
-  "abbr_labels": { "KF": "Kraftfahrer", "DL": "Dienstleiter" },
   "output": {
     "front_filename": "Front.pdf",
     "back_filename": "Back.pdf",
@@ -202,10 +199,17 @@ Anwendung automatisch auf `%LOCALAPPDATA%\Dienstausweis-Generator` aus.
 `ellipse`, `line`. `kreuz` zeigt ein Berechtigungs-Kästchen, dessen Marke
 (X/Haken/Punkt) aus Personendaten (`extras.<Spalte>`, `flex_items`-Mitgliedschaft)
 oder statisch (`extra.checked`) folgt. Die **Berechtigungs-Zuordnung**
-(`settings.berechtigungen`, Reiter „Berechtigungen“) wird beim Einlesen per
+(`settings.berechtigungen`, Seite „Berechtigungen“ im Seitenmenü der
+Einstellungen) wird beim Einlesen per
 `wende_berechtigungen_an` ausgewertet: benannte Spaltenwerte (gesetzt /
 nicht gesetzt) landen unter dem Berechtigungsnamen in `flex_items` bzw.
-`extras`. Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
+`extras`. Die Entscheidung „gesetzt“ trifft zentral `wert_ist_gesetzt`
+(Vorrang: nicht-gesetzt-Liste, dann gesetzt-Liste, sonst Standard
+1/wahr/x/ja …) – dieselbe Funktion wertet die **Excel-Live-Vorschau** der
+Einstellungs-Seite aus (`lese_vorschau`, `spalte_index`, `spaltenwerte` in
+`excel_parser.py`), sodass Vorschau und Ausgabe immer übereinstimmen. Die
+Kreuz-Schlüssel-Suche ist tolerant (Groß/Klein, Leerzeichen, Umlaute –
+„Führraum“ ≡ „Fuehrraum“). Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
 (`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
 Referenz – Positionen auf diesen Abständen rasten ein und werden als
 Hilfslinien mit Wert angezeigt. Zeilenumbruch-Prinzip: Texte werden
@@ -275,7 +279,7 @@ Erzeugte Testdaten (`data/_selftest`):
   (Abkürzungen),
 - Beispiel-Profil.
 
-26 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
+25 Prüfungen (Auswahl): Bildformate laden, Gesichts-/Augenerkennung,
 Zuschnitt (Augenhöhe exakt), Fallback, Excel-Parsing beider Formate,
 Spaltentoleranz, tolerant Matching, Layout-Roundtrip (Konfigurator),
 Einstellungen (Autosave/Reset), UI-Einstellungen (Farbschema/Schriftgröße),

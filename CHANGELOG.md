@@ -3,6 +3,47 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.9.0] – 2026-12-14
+
+### Neu
+- **Excel-Live-Vorschau** auf der Seite „Berechtigungen“: Die echte
+  Mitarbeiter.xlsx wird direkt angezeigt (Datei/Blatt wählen). Spalte und
+  Zellwerte ordnen Sie per Klick zu („als gesetzt“, „als nicht gesetzt“,
+  „Standard“) – und die Spalte „✓“ zeigt **sofort, wer welche Berechtigung
+  hat**, bevor die Ausweise erzeugt werden.
+
+### Behoben
+- **Kreuz-Schlüssel sind jetzt tolerant**: Groß/Kleinschreibung, Leerzeichen
+  und Umlaut-Schreibweisen („Führraum“ ≡ „Fuehrraum“) werden beim Zuordnen
+  der Kästchen berücksichtigt.
+- Ursachenhilfe „keine Hacken auf der Rückseite“: Wenn die Rückseite nur
+  Texte ohne Kästchen zeigt, enthält das **Layout keine Kreuz-Elemente** –
+  das Handbuch erklärt jetzt das Nachlegen (Hinzufügen → Kreuz) und eine
+  korrigierte Beispieldatei (`Vlexx1.json`) liegt bereit.
+
+### Geändert
+- Die „gesetzt“-Semantik liegt zentral in `wert_ist_gesetzt` – Parser und
+  Live-Vorschau werten Werte immer identisch aus.
+
+## [1.8.0] – 2026-12-14
+
+### Geändert
+- **Einstellungen überarbeitet**: Statt Reiter gibt es jetzt ein übersichtliches
+  **Seitenmenü links** (Allgemein, Logo, Spaltenzuordnung, Berechtigungen,
+  Ausgabe, Log) mit Seitenüberschriften und Abschnitten; der aktive Eintrag ist
+  hervorgehoben. „Oberfläche“ ist jetzt ein Abschnitt von „Allgemein“.
+  Der GUI-Smoke der Build-CI läuft alle Seiten durch.
+
+### Entfernt
+- **Reiter „FLEX 0/1“ und „Abkürzungen“ – inklusive Funktion** (wie gewünscht):
+  Das Umbenennen von 0/1-Spalten und die Auflösung von Abkürzungen in Klartext
+  entfallen. Für benannte Berechtigungen/Tätigkeiten ist die Seite
+  „Berechtigungen“ der vorgesehene Weg (Name = Anzeigetext, Spalte =
+  Excel-Spalte, eigene Wertelisten). Alte Einträge (`flex_labels`,
+  `abbr_labels`, `resolve_abbreviations`) in der `settings.json` werden beim
+  Einlesen entfernt und ignoriert. Das Feld `kuerzel_klartext` bleibt für alte
+  Layouts erhalten und zeigt die Abkürzungen selbst.
+
 ## [1.7.0] – 2026-12-14
 
 ### Neu

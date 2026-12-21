@@ -103,8 +103,9 @@ gesetzt erscheint eine Marke (Standard: **Kreuz**, wahlweise auch „Haken“ od
 **passend zu den Berechtigungen der jeweiligen Person** aus der
 Mitarbeiter.xlsx, pro Person also unterschiedlich.
 
-**Der wichtigste Schritt passiert in den Einstellungen** – Reiter
-**„Berechtigungen“**. Dort steht die Zuordnungstabelle: Für jede
+**Der wichtigste Schritt passiert in den Einstellungen** – Seite
+**„Berechtigungen“** (Seitenmenü links). Dort steht die Zuordnungstabelle: Für
+jede
 Berechtigung legen Sie fest:
 
 | Spalte | Bedeutung |
@@ -114,10 +115,24 @@ Berechtigung legen Sie fest:
 | **Gesetzt-Werte** | Welche Zellwerte „gesetzt“ bedeuten – kommagetrennt, z. B. `1, x, ja`. Leer = Standard (`1/wahr/x/ja/✓ …`). |
 | **Nicht gesetzt-Werte** | Welche Zellwerte „nicht gesetzt“ bedeuten (z. B. `nein, 0`) – diese haben Vorrang. |
 
-Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten
-(Button „Spalten aus Excel“). So funktioniert es auch mit Spalten wie
+Die Spalten der zuletzt gewählten Mitarbeiter.xlsx werden direkt angeboten.
+So funktioniert es auch mit Spalten wie
 „EBO64a“ oder „Notdienst Ril 423“ mit eigenen Wertelisten (z. B. „ja/nein“)
 zuverlässig – ohne dass die Kreuze „geraten“ werden.
+
+**Excel-Live-Vorschau:** Rechts neben der Tabelle zeigt die Seite die echten
+Daten Ihrer Mitarbeiter.xlsx (Datei wählen, Blatt wählen). So arbeiten Sie
+schnell und sicher:
+
+1. In der Zuordnungstabelle eine Berechtigung auswählen (oder neu anlegen).
+2. In der Vorschau die passende **Spalte** finden und im Feld „Excel-Spalte“
+   eintragen (Auswahlfeld zeigt alle Spalten der Vorschau).
+3. In der **Werteliste** links die vorkommenden Zellwerte sehen und per Knopf
+   zuordnen: **„als gesetzt“**, **„als nicht gesetzt“** oder **„Standard“**
+   (Mehrfachauswahl möglich). „Standard“ bedeutet: nicht gelistet – dann
+   gelten die üblichen Werte (1/wahr/x/ja …) als gesetzt.
+4. Die Spalte **„✓“ in der Vorschau** zeigt sofort, **wer welche
+   Berechtigung hat** – noch bevor Sie die Ausweis erzeugen.
 
 Der Zustand wird zusätzlich pro Kreuz-Element konfiguriert (Eigenschaften im
 Konfigurator):
@@ -137,6 +152,12 @@ gelesen, trägt sie genau diesen Namen in `flex_items` ein – das Beispiel
 funktioniert dann ohne weitere Anpassung. Wer eine feste Excel-Spalte binden
 möchte, nimmt `extras.<Spaltenname>` – die Spaltennamen der zuletzt
 gewählten Mitarbeiter.xlsx werden im Auswahlfeld direkt angeboten.
+
+> **Die Rückseite zeigt Texte, aber keine Kästchen?** Dann enthält das
+> verwendete **Layout keine Kreuz-Elemente** – die Kästchen sind eigene
+> Elemente. Über „Hinzufügen → Kreuz (Berechtigung)“ links neben jede
+> Textzeile legen (Feld `flex_items`, **Schlüssel = Text der Zeile**), oder
+> ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
 
 ### Zeilenumbruch
 
@@ -174,9 +195,9 @@ Format automatisch erkannt:
 | Müller | Anna | Verkehr | P1001 | 1 | 0 | 1 |
 
 - Jede Aktivitäts-Spalte enthält **1** (trifft zu) oder **0**.
-- Für jede Spalte mit `1` erscheint der **Anzeigetext** auf der Rückseite.
-- Der Anzeigetext ist konfigurierbar: Einstellungen → **FLEX 0/1**
-  (Spaltenname → Anzeigetext; leer lassen = Spaltenname selbst).
+- Für jede Spalte mit `1` erscheint der **Spaltenname** auf der Rückseite
+  (Feld `flex_items`). Eigene Namen und wertbasierte Zuordnungen vergeben Sie
+  über Einstellungen → **Berechtigungen**.
 
 ### LÄNDERBAHN (Abkürzungen)
 
@@ -186,9 +207,8 @@ Format automatisch erkannt:
 
 - In den Zellen stehen **Abkürzungen** – einzeln (`KF`) oder kombiniert
   (`DL SL`, auch `;`, `,`, `/`, `+` möglich).
-- Die Auflösung in Klartext ist konfigurierbar: Einstellungen → **Abkürzungen**
-  (z. B. `KF` → „Kraftfahrer“). Über „Rückseite LÄNDERBAHN“ lässt sich
-  einstellen, ob Klartext oder Roh-Kürzel angezeigt werden.
+- Auf der Rückseite erscheinen die Kürzel selbst (Felder `kuerzel` und
+  `kuerzel_klartext`).
 
 ### Spaltennamen (tolerant)
 
@@ -286,7 +306,8 @@ Test) und wird als `data\selftest_report.txt` gespeichert.
 
 ## 10. Die Oberfläche anpassen (Farben & Schrift)
 
-Unter **Einstellungen → Oberfläche** lässt sich das Erscheinungsbild der
+Unter **Einstellungen → Allgemein** (Abschnitt „Oberfläche“) lässt sich das
+Erscheinungsbild der
 gesamten Anwendung gestalten:
 
 - **Voreinstellungen**: *Hell*, *Dunkel* oder *Individuell*.
@@ -296,7 +317,7 @@ gesamten Anwendung gestalten:
 - **Schriftgröße**: 7–24 Punkt für alle Bedienelemente.
 
 Jede Änderung wirkt **sofort in allen Fenstern** (Hauptfenster,
-Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Reiter
+Layout-Konfigurator, Dialoge) und wird automatisch gespeichert. Der Abschnitt
 „Oberfläche“ bietet zusätzlich „Auf Schema-Hell zurücksetzen“, und der globale
 Knopf „Auf Standard zurücksetzen“ stellt auch die Farben zurück.
 

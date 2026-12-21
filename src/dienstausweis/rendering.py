@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from . import paths
+from .excel_parser import _suche_extras, norm_key
 from .models import CardLayout, LayoutElement, Person
 
 _FONT_EXTS = (".ttf", ".otf", ".ttc")
@@ -243,12 +244,15 @@ def _kreuz_gesetzt(element: LayoutElement, person: Person | None) -> bool:
         return False
     schluessel = str(element.extra.get("schluessel", "")).strip() or element.text.strip()
     if feld in LISTEN_FELDER:
+        if not schluessel:
+            return False
         items = getattr(person, feld, []) or []
-        if schluessel and any(
-            str(s).strip().casefold() == schluessel.casefold() for s in items
-        ):
-            return True
-        return bool(schluessel) and _is_wahrwert(str(person.extras.get(schluessel, "")))
+        ziel = norm_key(schluessel)
+        for s in items:
+            t = str(s).strip()
+            if t.casefold() == schluessel.casefold() or (ziel and norm_key(t) == ziel):
+                return True
+        return _is_wahrwert(_suche_extras(person.extras, schluessel))
     return _is_wahrwert(person.field_value(feld))
 
 
