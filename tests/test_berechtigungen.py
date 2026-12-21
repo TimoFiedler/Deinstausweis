@@ -127,3 +127,135 @@ class TestZuordnungstabelle:
         wieder = AppSettings(settings.path)
         assert wieder.berechtigungen[0]["name"] == "A"
         assert wieder.berechtigungen[0]["spalte"] == "B"
+
+
+class TestWertIstGesetzt:
+    def test_nicht_liste_hat_vorrang(self):
+        from dienstausweis.excel_parser import wert_ist_gesetzt
+        eintrag = {"gesetzt": "ja, 1", "nicht_gesetzt": "nein, ja"}
+        assert wert_ist_gesetzt("ja", eintrag) is False
+        assert wert_ist_gesetzt("1", eintrag) is True
+
+    def test_gesetzt_liste_und_standard(self):
+        from dienstausweis.excel_parser import wert_ist_gesetzt
+        assert wert_ist_gesetzt("x", {"gesetzt": "x", "nicht_gesetzt": ""}) is True
+        assert wert_ist_gesetzt("1", {"gesetzt": "x", "nicht_gesetzt": ""}) is False
+        # ohne Listen greift die Standard-Wertemenge
+        assert wert_ist_gesetzt("1", {"gesetzt": "", "nicht_gesetzt": ""}) is True
+        assert wert_ist_gesetzt("", {"gesetzt": "", "nicht_gesetzt": ""}) is False
+
+    def test_gross_klein_egal(self):
+        from dienstausweis.excel_parser import wert_ist_gesetzt
+        assert wert_ist_gesetzt("JA", {"gesetzt": "ja", "nicht_gesetzt": ""}) is True
+        assert wert_ist_gesetzt("Nein", {"gesetzt": "", "nicht_gesetzt": "NEIN"}) is False
+
+
+class TestSpalteIndex:
+    def test_tolerante_suche(self):
+        from dienstausweis.excel_parser import spalte_index
+        kopf = ["Nachname", "EBO 64a", "Presse"]
+        assert spalte_index(kopf, "EBO 64a") == 1
+        assert spalte_index(kopf, "ebo 64a") == 1
+        assert spalte_index(kopf, "EBO64a") == 1     # normalisiert gleich
+        assert spalte_index(kopf, "fehlt") is None
+        assert spalte_index(kopf, "") is None
+
+
+class TestVorschau:
+    def test_lesen_und_werte(self, write_xlsx, tmp_path):
+        from dienstausweis.excel_parser import lese_vorschau, spaltenwerte, wert_ist_gesetzt
+        pfad = write_xlsx(tmp_path / "p.xlsx", {"FLEX": [
+            ["Nachname", "Vorname", "EBO64a", "Presse"],
+            ["A", "B", 1, "ja"],
+            ["C", "D", 0, "ja"],
+            ["E", "F", "x", "nein"],
+        ]})
+        blaetter = lese_vorschau(pfad)
+        assert len(blaetter) == 1
+        name, kopf, zeilen = blaetter[0]
+        assert name == "FLEX"
+        assert kopf[:2] == ["Nachname", "Vorname"]
+        assert len(zeilen) == 3
+        werte = dict(spaltenwerte(zeilen, 3))
+        assert werte["ja"] == 2 and werte["nein"] == 1
+        eintrag = {"name": "Presse", "spalte": "Presse",
+                   "gesetzt": "ja", "nicht_gesetzt": "nein"}
+        assert wert_ist_gesetzt(zeilen[0][3], eintrag) is True
+        assert wert_ist_gesetzt(zeilen[2][3], eintrag) is False
+
+    def test_kreuz_schluessel_normalisiert(self, settings, write_xlsx, tmp_path):
+        from dienstausweis.rendering import _kreuz_gesetzt
+        pfad = write_xlsx(tmp_path / "p.xlsx", {"FLEX": [
+            ["Nachname", "Vorname", "Berechtigung"],
+            ["A", "B", 1],
+        ]})
+        sheet = parse_workbook(pfad, settings).sheets[0]
+        person = sheet.persons[0]
+        person.flex_items = ["Berechtigung zum Aufenthalt im Führraum"]
+        from dienstausweis.models import LayoutElement
+        kreuz = LayoutElement(
+            type="kreuz", x_mm=5, y_mm=5, w_mm=3, h_mm=3,
+            field="flex_items",
+            extra={"schluessel": "Berechtigung zum Aufenthalt im Fuehrraum"})
+        assert _kreuz_gesetzt(kreuz, person) is True
+
+
+class TestSchluesselVorschlag:
+    def _back(self):
+        daten = json.loads(
+            (REPO / "examples" / "layout_vlexx.json").read_text(encoding="utf-8"))
+        return CardLayout.from_dict(daten).back_elements
+
+    def test_naechster_label_text(self):
+        from dienstausweis.excel_parser import norm_key
+        from dienstausweis.rendering import schluessel_vorschlag
+        back = self._back()
+        kreuze = [e for e in back if e.type == "kreuz"]
+        labels = [e for e in back if e.type == "text"]
+        assert len(kreuze) == 6
+        for k in kreuze:
+            vorschlag = schluessel_vorschlag(back, k)
+            soll = min((e for e in labels if e.x_mm > k.x_mm),
+                       key=lambda e: abs(e.y_mm - k.y_mm))
+            assert norm_key(vorschlag) == norm_key(soll.text), (k.y_mm, vorschlag)
+        # Anker: erstes und letztes Kästchen
+        erstes = min(kreuze, key=lambda e: e.y_mm)
+        letztes = max(kreuze, key=lambda e: e.y_mm)
+        assert norm_key(schluessel_vorschlag(back, erstes)) == \
+            norm_key("Eisenbahnbediensteter gem. § 64a EBO")
+        assert norm_key(schluessel_vorschlag(back, letztes)) == norm_key("Presse")
+
+    def test_tabellenname_hat_vorrang(self):
+        from dienstausweis.rendering import schluessel_vorschlag
+        back = self._back()
+        erstes = min((e for e in back if e.type == "kreuz"), key=lambda e: e.y_mm)
+        namen = ["Eisenbahnbediensteter gem § 64a EBO"]  # abweichende Schreibweise
+        assert schluessel_vorschlag(back, erstes, namen) == namen[0]
+
+    def test_ohne_text_naechster_freier_name(self):
+        from dienstausweis.models import LayoutElement
+        from dienstausweis.rendering import schluessel_vorschlag
+        back = self._back()
+        frei = LayoutElement(type="kreuz", x_mm=80.0, y_mm=50.0, w_mm=3.0, h_mm=3.0)
+        # "Presse" ist durch das letzte Kästchen belegt → der nächste freie Name
+        assert schluessel_vorschlag(back + [frei], frei, ["Presse", "Notdienst"]) \
+            == "Notdienst"
+        assert schluessel_vorschlag([frei], frei, ["Presse"]) == "Presse"
+        assert schluessel_vorschlag([frei], frei) == ""
+
+    def test_komplette_kopplung_tabelle_zu_kreuz(self):
+        from dienstausweis.excel_parser import wende_berechtigungen_an
+        from dienstausweis.rendering import _kreuz_gesetzt, schluessel_vorschlag
+        back = self._back()
+        kreuze = sorted((e for e in back if e.type == "kreuz"), key=lambda e: e.y_mm)
+        # So wie der Konfigurator es anlegt: Name aus der Tabelle = Schlüssel
+        name = schluessel_vorschlag(back, kreuze[0],
+                                    ["Eisenbahnbediensteter gem. § 64a EBO"])
+        person = Person(nachname="A", vorname="B", sheet="FLEX", row=2)
+        person.extras = {"EBO64a": "1"}
+        wende_berechtigungen_an(
+            person,
+            [{"name": name, "spalte": "EBO64a", "gesetzt": "1", "nicht_gesetzt": ""}])
+        assert name in person.flex_items
+        assert _kreuz_gesetzt(kreuze[0], person) is True
+        assert _kreuz_gesetzt(kreuze[-1], person) is False  # „Presse“ nicht gesetzt
