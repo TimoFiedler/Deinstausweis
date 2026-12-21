@@ -140,7 +140,7 @@ Konfigurator):
 | Eigenschaft | Bedeutung |
 |---|---|
 | **Feld** | Datenquelle: `extras.<Spaltenname>` (z. B. eine 0/1-Spalte) – gesetzt bei 1/wahr/x/ja; oder `flex_items`, `kuerzel`, `kuerzel_klartext` – gesetzt, wenn der **Schlüssel** in der Liste der Person steht. **Leer** = statisches Kästchen. |
-| **Schlüssel** | Bei Listenfeldern der gesuchte Eintrag (Standard: der Text des Elements). Als Ersatz wird gleichnamig eine Extras-Spalte geprüft. |
+| **Berechtigung** | Welche Berechtigung zu diesem Kästchen gehört – **Auswahlliste mit den Namen aus Einstellungen → „Berechtigungen“** (eigener Text bleibt möglich). Eine Statuszeile darunter zeigt, ob der Name in der Tabelle passt. Neue Kästchen werden automatisch angelegt: Feld „flex_items“ gesetzt und **vorbelegt** (Text rechts daneben bzw. der nächste freie Tabellenname). |
 | **Standard** | Nur bei leerem Feld: Kästchen dauerhaft gesetzt. |
 | **Marke** | `kreuz`, `haken` oder `punkt`. |
 | Rahmenfarbe/-stärke, Füllfarbe, Rundung, Textfarbe | Aussehen von Kästchen und Marke (die Marke erscheint in der Textfarbe). |
@@ -156,8 +156,13 @@ gewählten Mitarbeiter.xlsx werden im Auswahlfeld direkt angeboten.
 > **Die Rückseite zeigt Texte, aber keine Kästchen?** Dann enthält das
 > verwendete **Layout keine Kreuz-Elemente** – die Kästchen sind eigene
 > Elemente. Über „Hinzufügen → Kreuz (Berechtigung)“ links neben jede
-> Textzeile legen (Feld `flex_items`, **Schlüssel = Text der Zeile**), oder
-> ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
+> Textzeile legen (der Konfigurator ordnet das Kästchen dabei automatisch
+> zu), oder ein fertiges Layout importieren (z. B. `examples/layout_vlexx.json`).
+>
+> **Kästchen sind da, aber es erscheinen keine Haken?** Dann ist das Kästchen
+> keiner Berechtigung zugeordnet: Im Layout-Konfigurator anklicken und unter
+> **„Berechtigung“** den passenden Namen auswählen – die Statuszeile zeigt
+> grün, sobald der Name zu einer Berechtigung der Tabelle passt.
 
 ### Zeilenumbruch
 

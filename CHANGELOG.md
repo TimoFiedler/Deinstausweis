@@ -3,6 +3,26 @@
 Alle bemerkenswerten Änderungen an diesem Projekt.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.10.0] – 2026-12-21
+
+### Neu
+- **Kreuz-Zuordnung direkt im Layout-Konfigurator**: Das Eigenschaftsfeld
+  „Berechtigung“ ist jetzt eine **Auswahlliste mit den Namen aus Einstellungen
+  → „Berechtigungen“** – ein Klick genügt, kein Freitext-Tippen mehr. Eine
+  Statuszeile zeigt sofort, ob das Kästchen zu einer Berechtigung der Tabelle
+  passt (grün) oder leer bleiben würde (rot).
+- **Neue Kästchen sind sofort einsatzbereit**: Beim Anlegen eines Kreuz-
+  Elements werden das Feld automatisch auf „flex_items“ gesetzt und der
+  Schlüssel vorbelegt (Text rechts daneben bzw. der nächste noch nicht
+  belegte Tabellenname).
+
+### Behoben
+- **„Berechtigungen werden ausgelesen, aber es erscheinen keine Kreuze“**:
+  Ursache war die Kopplung – der Freitext-Schlüssel des Kästchens musste dem
+  Tabellennamen exakt entsprechen, und neu angelegte Kästchen hatten gar kein
+  Feld gesetzt (statisch, daher nie gesetzt). Beides ist behoben: Auswahl aus
+  der Tabelle + automatische Feld-Kopplung.
+
 ## [1.9.0] – 2026-12-14
 
 ### Neu

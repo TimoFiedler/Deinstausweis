@@ -209,7 +209,11 @@ nicht gesetzt) landen unter dem Berechtigungsnamen in `flex_items` bzw.
 Einstellungs-Seite aus (`lese_vorschau`, `spalte_index`, `spaltenwerte` in
 `excel_parser.py`), sodass Vorschau und Ausgabe immer übereinstimmen. Die
 Kreuz-Schlüssel-Suche ist tolerant (Groß/Klein, Leerzeichen, Umlaute –
-„Führraum“ ≡ „Fuehrraum“). Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
+„Führraum“ ≡ „Fuehrraum“). Der Konfigurator koppelt neue Kästchen automatisch
+(`field=flex_items`, Schlüssel = `schluessel_vorschlag` aus `rendering.py`:
+nächster Text rechts auf gleicher Höhe bzw. erster freier Tabellenname) und
+zeigt im Eigenschaftsfeld „Berechtigung“ die Tabellennamen als Auswahlliste.
+Im Layout-Editor helfen beim Verschieben **Abstandshilfen**
 (`gui/guides.py`): vorhandene Abstände zwischen Nachbarelementen dienen als
 Referenz – Positionen auf diesen Abständen rasten ein und werden als
 Hilfslinien mit Wert angezeigt. Zeilenumbruch-Prinzip: Texte werden

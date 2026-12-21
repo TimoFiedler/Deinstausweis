@@ -77,6 +77,57 @@ einem 8-Kern-PC steht aus (siehe offene Punkte).
 - [ ] **Performance auf Mehrkern-PCs**: Trend begründet (cv2 nutzt wenige
   Kerne intern), Messung auf 8+ Kernen fehlt (Sandbox hat 2).
 
+## Nachtrag v1.10.0 (2026-12-21)
+
+**Beauftragt:** „Die Berechtigungen werden richtig ausgelesen, aber es werden
+keine Kreuze gesetzt – mache das alles simpler im Layout-Konfigurator, wo man
+einstellen kann, welches Kreuz für welche Berechtigung zuständig ist.“
+
+### Analyse
+
+Zwei Ursachen wirkten zusammen:
+1. Neu angelegte Kästchen bekamen **kein Feld** (`field=""` = statisch) und
+   wurden daher nie gesetzt.
+2. Der **Freitext-Schlüssel** des Kästchens musste dem Namen aus der
+   Zuordnungstabelle exakt entsprechen – jeder Unterschied („gem.“ vs. „gem“
+   usw.) ließ das Kästchen leer, obwohl die Berechtigung korrekt gelesen
+   wurde.
+
+### Umgesetzt
+
+- Eigenschaft **„Berechtigung“** im Layout-Konfigurator ist jetzt eine
+  **Auswahlliste** mit den Namen aus Einstellungen → „Berechtigungen“
+  (Freitext weiterhin möglich); **Statuszeile** zeigt zuordnungsgrün bzw.
+  Warnung „Kästchen bleibt leer“.
+- Neue Kästchen: `field=flex_items` als Standard + **automatischer
+  Schlüssel-Vorschlag** (Text rechts daneben, sonst nächster freier Name).
+- Auswahl koppelt das Feld automatisch (ein Klick genügt).
+- Hinweis auf der Seite „Berechtigungen“ zeigt den Weg zur Zuordnung.
+
+### Prüfungen
+
+226 automatische Tests (neu: `schluessel_vorschlag` inkl. Label-Erkennung,
+Tabellenname-Vorrang, freie Namen, komplette Kopplung „Tabelle → Haken“),
+ruff/mypy sauber, Self-Test **25/25**, Sichtprobe: Name mit abweichender
+Schreibweise, per Zuordnung gebunden → Marke erscheint (Pixel-Nachweis).
+GUI-Smoke erweitert (Kreuz anlegen, Berechtigung wählen, Status prüfen).
+
+### Hinweis zur Historie
+
+v1.8.0 und v1.9.0 lagen **nur als Releases/Tags** vor (PR #3 wurde vorzeitig
+mit Stand v1.7.0 gemergt). Dieser Branch übernimmt beide Versionen über einen
+Merge und bringt sie damit erstmals zusammen mit v1.10.0 nach main.
+
+### Offene Punkte
+
+1. **Bitte selbst kontrollieren:** Layout-Konfigurator öffnen, ein Kästchen
+   anklicken – die Auswahlliste muss die Namen aus „Berechtigungen“ zeigen,
+   die Statuszeile muss bei passendem Namen grün werden; danach Testausgabe
+   erzeugen und die Marken prüfen.
+2. Vorhandene Layouts aus v1.6/v1.7: Kästchen ohne Feld bleiben statisch –
+   dort „Berechtigung“ auswählen (koppelt das Feld automatisch).
+3. Manueller Windows-Sichttest (Auswahlliste, Statuszeile, DPI 150 %).
+
 ## Nachtrag v1.9.0 (2026-12-14)
 
 **Beauftragt:** „Er setzt keine Hacken – fixe das“ (mit `Back.pdf`) plus
