@@ -56,6 +56,7 @@ DYNAMIC_FIELDS = (
     "flex_items",        # zutreffende Tätigkeiten (FLEX, 1) – mehrzeilig
     "kuerzel",           # Rohe Abkürzungen (Länderbahn) – mehrzeilig
     "kuerzel_klartext",  # aufgelöste Abkürzungen – mehrzeilig
+    "berechtigungen_liste",  # nur zutreffende Berechtigungen, lückenlos untereinander
 )
 
 
@@ -279,6 +280,8 @@ class Person:
     sheet: str = ""
     row: int = 0
     berechtigungen: dict[str, bool] = dc_field(default_factory=dict)
+    # Anzeigetexte der zutreffenden Berechtigungen in Reihenfolge der Zuordnungstabelle
+    berechtigungen_liste: list[str] = dc_field(default_factory=list)
 
     @property
     def display_name(self) -> str:
@@ -301,6 +304,8 @@ class Person:
             return "\n".join(self.kuerzel)
         if name == "kuerzel_klartext":
             return "\n".join(self.kuerzel_klartext)
+        if name == "berechtigungen_liste":
+            return "\n".join(self.berechtigungen_liste)
         if name.startswith("berechtigungen."):
             permission_name = name.split(".", 1)[1].strip().casefold()
             for key, value in self.berechtigungen.items():

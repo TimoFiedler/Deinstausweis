@@ -298,6 +298,21 @@ def apply_theme(root, ui: dict | None = None, settings=None) -> None:
               foreground=[("disabled", _shade(ui.get("on_primary", "#ffffff"), 0.95))])
     style.configure("Ghost.TButton", background=bg, foreground=text,
                     padding=pad("button"), font=base_font)
+    # Editor (Canva-Stil): kompakte Werkzeugknöpfe, Elementpalette, Seitenumschalter
+    on_primary = ui.get("on_primary", "#ffffff")
+    for name, padding, anchor_ in (("Tool.TButton", (6, 2), "center"),
+                                   ("Palette.TButton", (SPACE["m"], 6), "w")):
+        style.configure(name, background=surface, foreground=text, padding=padding,
+                        anchor=anchor_, font=base_font)
+        style.map(name,
+                  background=[("active", _shade(surface, 0.94)), ("pressed", _shade(surface, 0.88)),
+                              ("disabled", surface)],
+                  foreground=[("disabled", ui.get("muted", _shade(text, 1.6)))])
+    style.configure("Segment.Toolbutton", background=surface, foreground=text,
+                    padding=(14, 4), anchor="center", font=base_font, relief="flat")
+    style.map("Segment.Toolbutton",
+              background=[("selected", accent), ("active", _shade(surface, 0.94))],
+              foreground=[("selected", on_primary)])
     style.map("Ghost.TButton",
               background=[("active", _shade(bg, 0.94)), ("pressed", _shade(bg, 0.88)),
                           ("disabled", bg)],

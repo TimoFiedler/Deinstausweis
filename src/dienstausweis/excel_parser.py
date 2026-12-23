@@ -104,10 +104,12 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
     - ist die Spalte leer/fehlend, gilt die Berechtigung als nicht gesetzt.
 
     Das Ergebnis wird eindeutig als boolescher Wert in
-    ``person.berechtigungen`` abgelegt. Für bestehende Layouts bleiben gesetzte
+    ``person.berechtigungen`` abgelegt; die zutreffenden stehen zusätzlich in
+    ``person.berechtigungen_liste`` (Feld ``berechtigungen_liste``). Für bestehende Layouts bleiben gesetzte
     Berechtigungen zusätzlich in ``flex_items`` und unter ``extras.<Name>`` als
     ``1``/``0`` verfügbar.
     """
+    person.berechtigungen_liste = []
     for eintrag in mapping or []:
         name = str(eintrag.get("name", "") or "").strip()
         spalte = str(eintrag.get("spalte", "") or "").strip()
@@ -115,6 +117,11 @@ def wende_berechtigungen_an(person: Person, mapping) -> None:
             continue
         wert = _suche_extras(person.extras, spalte)
         ist_gesetzt = wert_ist_gesetzt(wert, eintrag)
+        if ist_gesetzt:
+            # Feld „berechtigungen_liste“: nur Zutreffendes, in Tabellenreihenfolge;
+            # der Text auf der Karte darf vom Namen abweichen (Schlüssel „anzeige“).
+            person.berechtigungen_liste.append(
+                str(eintrag.get("anzeige", "") or "").strip() or name)
 
         for existing_name in list(person.berechtigungen):
             if str(existing_name).strip().casefold() == name.casefold():

@@ -4,5 +4,5 @@ Die Anwendung ist vollständig konfigurierbar (Profile, Layouts, Spalten,
 Abkürzungen, Ausgabe) und wird als einzelne Windows-EXE ausgeliefert.
 """
 
-__version__ = "1.11.1"
+__version__ = "1.13.0"
 APP_NAME = "Dienstausweis-Generator"

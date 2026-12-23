@@ -347,3 +347,55 @@ class TestGleichnamigeSpalten:
         assert sheet.persons[0].berechtigungen == {"EBO": True, "Zug": False, "Notdienst": True}
         assert sheet.persons[1].berechtigungen == {"EBO": False, "Zug": True, "Notdienst": False}
         assert not any("fehlt" in w for w in sheet.warnings)
+
+
+class TestBerechtigungsliste:
+    """Feld ``berechtigungen_liste``: nur Zutreffendes, lückenlos, von oben."""
+
+    MAPPING = [
+        {"name": "A", "spalte": "a", "anzeige": "AAA"},
+        {"name": "B", "spalte": "b", "anzeige": "BBB"},
+        {"name": "C", "spalte": "c"},                       # ohne Anzeigetext -> Name
+    ]
+
+    def _person(self, a, b, c) -> Person:
+        person = Person(nachname="X", vorname="Y", extras={"a": a, "b": b, "c": c})
+        wende_berechtigungen_an(person, self.MAPPING)
+        return person
+
+    def test_nur_zutreffende_in_tabellenreihenfolge(self):
+        assert self._person("1", "0", "1").berechtigungen_liste == ["AAA", "C"]
+        assert self._person("0", "0", "0").berechtigungen_liste == []
+        assert self._person("1", "1", "1").field_value("berechtigungen_liste") == "AAA\nBBB\nC"
+
+    def test_erneutes_anwenden_haengt_nicht_an(self):
+        person = self._person("1", "1", "0")
+        wende_berechtigungen_an(person, self.MAPPING)
+        assert person.berechtigungen_liste == ["AAA", "BBB"]
+
+    @staticmethod
+    def _tinte(person):
+        """Rendert ein Layout mit Berechtigungsliste und liefert die Tinten-Box (mm-unabhängig)."""
+        from PIL import Image, ImageChops
+
+        from dienstausweis.models import LayoutElement
+
+        layout = CardLayout()
+        layout.back_elements[:] = [LayoutElement(
+            type="field", field="berechtigungen_liste", x_mm=5, y_mm=5, w_mm=60, h_mm=30,
+            wrap=True, valign="top", font_size_pt=9.0, color="#000000")]
+        bild = render_side(layout, "back", person, None, dpi=200).convert("RGB")
+        leer = Image.new("RGB", bild.size, bild.getpixel((0, 0)))
+        return ImageChops.difference(bild, leer).getbbox()
+
+    def test_zutreffende_ruecken_nach_oben(self):
+        nur_c = self._person("0", "0", "1")      # „C“ wäre als 3. Zeile ganz unten
+        nur_a = self._person("1", "0", "0")
+        box_c, box_a = self._tinte(nur_c), self._tinte(nur_a)
+        assert box_c is not None and box_a is not None
+        assert abs(box_c[1] - box_a[1]) <= 2      # beide beginnen oben, keine Lücke
+
+    def test_zwei_zeilen_untereinander_und_leer_ausgeblendet(self):
+        eine, zwei = self._tinte(self._person("1", "0", "0")), self._tinte(self._person("1", "1", "0"))
+        assert zwei[3] > eine[3]                  # zweite Zeile erscheint darunter
+        assert self._tinte(self._person("0", "0", "0")) is None   # nichts zutreffend: leer

@@ -167,3 +167,113 @@ def test_vorschau_spalte_per_klick_zuordnen(root, settings, write_xlsx, data_dir
     assert tree.heading("c5")["text"].startswith("▶")
     assert "1 von 2" in dialog._ergebnis_label.cget("text")
     dialog.destroy()
+
+
+def _canvas_punkt(cfg, x_mm: float, y_mm: float) -> tuple[int, int]:
+    ox, oy = cfg._origin
+    return int(ox + x_mm * cfg._pxmm), int(oy + y_mm * cfg._pxmm)
+
+
+def test_editor_ebenenliste_vorne_oben(configurator, root):
+    elemente = configurator._elements()
+    configurator.selected = elemente[-1]
+    configurator._refresh_element_list()
+    assert configurator.listbox.curselection() == (0,)     # letztes Element = vorne = oben
+    configurator.listbox.selection_clear(0, "end")
+    configurator.listbox.selection_set(len(elemente) - 1)
+    configurator._on_select()
+    assert configurator.selected is elemente[0]
+
+
+def test_editor_element_hinzufuegen_mittig(configurator, root):
+    configurator.snap_var.set(False)
+    configurator._add_type("rect")
+    e = configurator.selected
+    card_w = float(configurator.layout.card["width_mm"])
+    assert e.x_mm == pytest.approx((card_w - e.w_mm) / 2, abs=0.1)
+
+
+def test_editor_skalieren_per_anfasser(configurator, root):
+    from dienstausweis.models import LayoutElement
+
+    configurator.snap_var.set(False)
+    e = LayoutElement(type="rect", x_mm=10, y_mm=10, w_mm=20, h_mm=10)
+    configurator._elements().append(e)
+    configurator.selected = e
+    configurator._redraw()
+    root.update()
+    hx, hy = configurator._handle_positions()["se"]
+    configurator.canvas.event_generate("<ButtonPress-1>", x=int(hx), y=int(hy))
+    configurator.canvas.event_generate("<B1-Motion>", x=int(hx + 2 * configurator._pxmm),
+                                       y=int(hy + configurator._pxmm))
+    configurator.canvas.event_generate("<ButtonRelease-1>", x=int(hx), y=int(hy))
+    root.update()
+    assert e.x_mm == 10 and e.y_mm == 10                      # Ecke gegenüber bleibt stehen
+    assert e.w_mm == pytest.approx(22, abs=0.3)
+    assert e.h_mm == pytest.approx(11, abs=0.3)
+    configurator.undo()                                       # genau ein Schritt
+    assert (e.w_mm, e.h_mm) == (20, 10) or configurator.selected is None
+
+
+def test_editor_verschieben_haengt_nicht_am_raster(configurator, root):
+    from dienstausweis.models import LayoutElement
+
+    configurator.snap_var.set(True)
+    e = LayoutElement(type="rect", x_mm=10, y_mm=10, w_mm=10, h_mm=10)
+    configurator._elements().append(e)
+    configurator.selected = e
+    configurator._redraw()
+    root.update()
+    x, y = _canvas_punkt(configurator, 15, 15)
+    configurator.canvas.event_generate("<ButtonPress-1>", x=x, y=y)
+    for schritt in range(1, 21):             # viele kleine Schritte, zusammen ~6 mm
+        configurator.canvas.event_generate(
+            "<B1-Motion>", x=x + int(schritt * 0.3 * configurator._pxmm), y=y)
+    configurator.canvas.event_generate("<ButtonRelease-1>", x=x, y=y)
+    root.update()
+    assert e.x_mm == pytest.approx(16, abs=1.5)
+
+
+def test_editor_tastatur_und_ausrichten(configurator, root):
+    from dienstausweis.models import LayoutElement
+
+    e = LayoutElement(type="rect", x_mm=10, y_mm=10, w_mm=10, h_mm=10)
+    configurator._elements().append(e)
+    configurator.selected = e
+    configurator.canvas.focus_force()
+    root.update()
+    configurator.event_generate("<Right>")
+    root.update()
+    assert e.x_mm == pytest.approx(11)
+    configurator._align_to_card("x", "mitte")
+    assert e.x_mm == pytest.approx((float(configurator.layout.card["width_mm"]) - 10) / 2, abs=0.01)
+    configurator._align_to_card("y", "ende")
+    assert e.y_mm == pytest.approx(float(configurator.layout.card["height_mm"]) - 10, abs=0.01)
+    anzahl = len(configurator._elements())
+    configurator.event_generate("<Delete>")
+    root.update()
+    assert len(configurator._elements()) == anzahl - 1
+
+
+def test_editor_berechtigungsliste_hinzufuegen(configurator, root):
+    configurator._add_type("berechtigungsliste")
+    e = configurator.selected
+    assert (e.type, e.field) == ("field", "berechtigungen_liste")
+    assert (e.valign, e.wrap) == ("top", True)
+    assert (e.x_mm, e.y_mm) == (5.0, 5.0)
+    assert "Berechtigungsliste" in configurator.listbox.get(0)
+
+
+def test_einstellungen_text_auf_karte_speichern(root, settings):
+    from dienstausweis.gui.dialogs import SettingsDialog
+
+    dialog = SettingsDialog(root, settings)
+    dialog._zeige_seite("Berechtigungen")
+    dialog._b_var_name.set("EBO")
+    dialog._b_var_spalte.set("ja")
+    dialog._b_var_anzeige.set("Eisenbahnbediensteter gem. § 64a EBO")
+    dialog._berecht_speichern()
+    assert settings.berechtigungen[0]["anzeige"] == "Eisenbahnbediensteter gem. § 64a EBO"
+    assert dialog.berecht_tree.item(dialog.berecht_tree.get_children()[0], "values")[4] \
+        == "Eisenbahnbediensteter gem. § 64a EBO"
+    dialog.destroy()

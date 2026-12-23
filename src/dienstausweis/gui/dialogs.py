@@ -8,7 +8,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from ..logging_setup import get_logger
-from .common import ColorButton, ScrollFrame, run_in_background, wrap_label
+from .common import ColorButton, ScrollFrame, Tooltip, run_in_background, wrap_label
 from .dpi import scale_factor
 from .theme import PRESETS, SPACE, mix, resolve_ui, system_high_contrast_ui
 from .windows import show_window
@@ -415,12 +415,14 @@ class SettingsDialog(tk.Toplevel):
         # 1) Zuordnungen ----------------------------------------------------
         self._abschnitt(frame, "Zuordnungen")
         tree = tabelle(frame, (("a", "Berechtigung", 180), ("b", "Spalte", 110),
-                               ("c", "gesetzt", 90), ("d", "nicht gesetzt", 90)), 4)
+                               ("c", "gesetzt", 90), ("d", "nicht gesetzt", 90),
+                               ("e", "Text auf Karte", 160)), 4)
 
         self._b_var_name = tk.StringVar()
         self._b_var_spalte = tk.StringVar()
         self._b_var_gesetzt = tk.StringVar()
         self._b_var_nicht = tk.StringVar()
+        self._b_var_anzeige = tk.StringVar()
         edit = ttk.Frame(frame)
         edit.pack(fill="x", pady=(SPACE["m"], 0))
         edit.columnconfigure((1, 3), weight=1, uniform="edit")
@@ -435,6 +437,12 @@ class SettingsDialog(tk.Toplevel):
                                             padx=(0, SPACE["s"]), pady=SPACE["xs"])
             widget.grid(row=zeile, column=2 * spalte + 1, sticky="ew",
                         padx=(0, SPACE["l"] if spalte == 0 else 0), pady=SPACE["xs"])
+        ttk.Label(edit, text="Text auf Karte").grid(row=2, column=0, sticky="w",
+                                                    padx=(0, SPACE["s"]), pady=SPACE["xs"])
+        anzeige = ttk.Entry(edit, textvariable=self._b_var_anzeige)
+        anzeige.grid(row=2, column=1, columnspan=3, sticky="ew", pady=SPACE["xs"])
+        Tooltip(anzeige, "Optional. Für das Feld „berechtigungen_liste“: Dieser Text steht auf "
+                         "der Karte, wenn die Berechtigung zutrifft (leer = Name).")
         btns = ttk.Frame(frame)
         btns.pack(fill="x", pady=SPACE["s"])
         ttk.Button(btns, text="Hinzufügen / Ändern",
@@ -499,7 +507,9 @@ class SettingsDialog(tk.Toplevel):
         wrap_label(ttk.Label(
             frame, style="Muted.TLabel",
             text="Welches Kästchen zu welcher Berechtigung gehört, legen Sie im "
-                 "Layout-Konfigurator fest: Kreuz-Element anklicken und „Berechtigung“ wählen.")
+                 "Layout-Konfigurator fest: Kreuz-Element anklicken und „Berechtigung“ wählen. "
+                 "Alternativ zeigt das Element „Berechtigungsliste“ nur die zutreffenden "
+                 "Berechtigungen lückenlos untereinander (Text: „Text auf Karte“).")
         ).pack(fill="x", pady=(SPACE["s"], 0))
         self._menu_farben()
 
@@ -511,7 +521,8 @@ class SettingsDialog(tk.Toplevel):
             for eintrag in source:
                 tree.insert("", "end", values=(
                     eintrag.get("name", ""), eintrag.get("spalte", ""),
-                    eintrag.get("gesetzt", ""), eintrag.get("nicht_gesetzt", "")))
+                    eintrag.get("gesetzt", ""), eintrag.get("nicht_gesetzt", ""),
+                    eintrag.get("anzeige", "")))
 
         def on_select(_event=None) -> None:
             eintrag = self._berecht_auswahl()
@@ -520,6 +531,7 @@ class SettingsDialog(tk.Toplevel):
                 self._b_var_spalte.set(eintrag.get("spalte", ""))
                 self._b_var_gesetzt.set(eintrag.get("gesetzt", ""))
                 self._b_var_nicht.set(eintrag.get("nicht_gesetzt", ""))
+                self._b_var_anzeige.set(eintrag.get("anzeige", ""))
             self._vorschau_aktualisieren()
 
         tree.bind("<<TreeviewSelect>>", on_select)
@@ -557,6 +569,7 @@ class SettingsDialog(tk.Toplevel):
             "spalte": spalte,
             "gesetzt": self._b_var_gesetzt.get().strip(),
             "nicht_gesetzt": self._b_var_nicht.get().strip(),
+            "anzeige": self._b_var_anzeige.get().strip(),
         }
         for i, alt in enumerate(source):
             if str(alt.get("name", "")).strip().casefold() == name.casefold():

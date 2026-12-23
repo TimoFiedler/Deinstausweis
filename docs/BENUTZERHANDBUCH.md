@@ -69,15 +69,31 @@ Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
 
 Öffnen über **„Layout-Konfigurator …“** im Hauptfenster.
 
-- **Vorschau**: Vorder- und Rückseite werden live gerendert. Elemente lassen sich
-  mit der **Maus verschieben** (Drag & Drop) – Canva-Stil: Beim Verschieben
-  **rasten vorhandene Abstände ein** (z. B. wenn zwei Dinge 1 mm auseinander
-  stehen, rastet das Verschieben auf genau 1 mm ein) und werden als
-  **Abstandshilfen mit Wert** (z. B. „1 mm“) angezeigt. Zusätzlich gilt das
-  1-mm-Raster („Raster & Einrasten“).
-- **Elementliste**: hinzufügen (Text, Feld aus Excel, Bild, Foto-Fenster,
-  Rechteck, Ellipse, Linie), duplizieren, entfernen, Reihenfolge ändern
-  (↑/↓ = Zeichenreihenfolge/hintereinander).
+- **Aufbau (wie in Canva)**: Links die Palette **Hinzufügen** (Text, Feld, Foto, Logo,
+  Bild, Kreuz, Rechteck, Ellipse, Linie) und darunter die **Ebenen** (oben = vorne,
+  mit Symbol und lesbarem Namen). In der Mitte die Arbeitsfläche, rechts die
+  Eigenschaften. Oben wechselst du zwischen **Vorder- und Rückseite**, machst
+  Schritte rückgängig (↶/↷) und schaltest das Raster ein/aus.
+- **Arbeitsfläche**: Die Karte wird scharf und so groß wie möglich angezeigt.
+  Ein Klick wählt ein Element (Hover zeigt einen dünnen Rahmen). Das ausgewählte
+  Element hat **Anfasser** zum Skalieren (Ecken und Kanten) und eine **Mini-Leiste**
+  (Duplizieren, eine Ebene nach vorn/hinten, Löschen). **Doppelklick** springt in
+  das Text- bzw. Feldfeld. Neue Elemente erscheinen mittig auf der Karte.
+- **Verschieben**: Mit der Maus – beim Ziehen **rasten vorhandene Abstände ein**
+  (z. B. wenn zwei Dinge 1 mm auseinander stehen) und werden als
+  **Abstandshilfen mit Wert** angezeigt. Zusätzlich gilt das 1-mm-Raster.
+- **Tastatur**: Pfeiltasten verschieben um 1 mm (mit Umschalt 5 mm), **Entf** löscht,
+  **Strg+D** dupliziert, **Esc** hebt die Auswahl auf, **Strg+Z / Strg+Y**
+  macht rückgängig bzw. wiederholt.
+- **Auf Karte ausrichten**: Im Reiter „Element“ lässt sich das Element links/mittig/
+  rechts bzw. oben/mittig/unten an der Karte ausrichten.
+- **Berechtigungsliste** (Palette „Berechtigungsliste“): Ein Textblock, der nur die
+  **zutreffenden Berechtigungen** zeigt – lückenlos untereinander ab der Oberkante des
+  Elements, ohne Lücken für nicht zutreffende. Der Text je Berechtigung steht in
+  *Einstellungen → Berechtigungen → „Text auf Karte“* (leer = Name der Berechtigung),
+  die Reihenfolge ist die der Zuordnungstabelle. Schrift, Größe, Zeilenabstand und
+  Umbruch stellst du wie bei jedem Text ein. Alternativ bleiben die Kästchen
+  („Kreuz“) mit festen Texten möglich.
 - **Eigenschaften** (rechts, exakte Eingabe in mm; Pixel-Werte bei 300 dpi):
 
   | Eigenschaft | Bedeutung |
