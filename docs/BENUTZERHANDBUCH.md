@@ -87,6 +87,13 @@ Element eingepasst (kein Verzerren); transparente PNGs werden unterstützt.
   macht rückgängig bzw. wiederholt.
 - **Auf Karte ausrichten**: Im Reiter „Element“ lässt sich das Element links/mittig/
   rechts bzw. oben/mittig/unten an der Karte ausrichten.
+- **Berechtigungsliste** (Palette „Berechtigungsliste“): Ein Textblock, der nur die
+  **zutreffenden Berechtigungen** zeigt – lückenlos untereinander ab der Oberkante des
+  Elements, ohne Lücken für nicht zutreffende. Der Text je Berechtigung steht in
+  *Einstellungen → Berechtigungen → „Text auf Karte“* (leer = Name der Berechtigung),
+  die Reihenfolge ist die der Zuordnungstabelle. Schrift, Größe, Zeilenabstand und
+  Umbruch stellst du wie bei jedem Text ein. Alternativ bleiben die Kästchen
+  („Kreuz“) mit festen Texten möglich.
 - **Eigenschaften** (rechts, exakte Eingabe in mm; Pixel-Werte bei 300 dpi):
 
   | Eigenschaft | Bedeutung |

@@ -16,6 +16,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
   Die Berechtigungswerte werden explizit pro Person gespeichert und bleiben
   zusätzlich für ältere Layouts kompatibel.
 
+## [1.13.0] – 2026-12-23
+
+### Neu
+- **Berechtigungsliste auf der Rückseite**: Neues Element „Berechtigungsliste“ (Feld
+  `berechtigungen_liste`). Es zeigt nur die **zutreffenden** Berechtigungen, **lückenlos
+  untereinander von oben** – nicht zutreffende entfallen, die übrigen rücken nach.
+  Trifft nichts zu, bleibt das Element leer.
+- Pro Berechtigung lässt sich in den Einstellungen ein **„Text auf Karte“** hinterlegen
+  (z. B. „Eisenbahnbediensteter gem. § 64a EBO“); ohne Angabe gilt der Name.
+  Die Reihenfolge entspricht der Zuordnungstabelle.
+
 ## [1.12.0] – 2026-12-21
 
 ### Geändert

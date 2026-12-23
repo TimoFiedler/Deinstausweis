@@ -253,3 +253,27 @@ def test_editor_tastatur_und_ausrichten(configurator, root):
     configurator.event_generate("<Delete>")
     root.update()
     assert len(configurator._elements()) == anzahl - 1
+
+
+def test_editor_berechtigungsliste_hinzufuegen(configurator, root):
+    configurator._add_type("berechtigungsliste")
+    e = configurator.selected
+    assert (e.type, e.field) == ("field", "berechtigungen_liste")
+    assert (e.valign, e.wrap) == ("top", True)
+    assert (e.x_mm, e.y_mm) == (5.0, 5.0)
+    assert "Berechtigungsliste" in configurator.listbox.get(0)
+
+
+def test_einstellungen_text_auf_karte_speichern(root, settings):
+    from dienstausweis.gui.dialogs import SettingsDialog
+
+    dialog = SettingsDialog(root, settings)
+    dialog._zeige_seite("Berechtigungen")
+    dialog._b_var_name.set("EBO")
+    dialog._b_var_spalte.set("ja")
+    dialog._b_var_anzeige.set("Eisenbahnbediensteter gem. § 64a EBO")
+    dialog._berecht_speichern()
+    assert settings.berechtigungen[0]["anzeige"] == "Eisenbahnbediensteter gem. § 64a EBO"
+    assert dialog.berecht_tree.item(dialog.berecht_tree.get_children()[0], "values")[4] \
+        == "Eisenbahnbediensteter gem. § 64a EBO"
+    dialog.destroy()

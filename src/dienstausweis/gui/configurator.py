@@ -51,11 +51,13 @@ PREVIEW_DPI = 96
 ICONS = {
     "text": "T", "field": "≡", "image": "▤", "logo": "◈", "photo": "▣",
     "kreuz": "☒", "rect": "▭", "ellipse": "◯", "line": "╱",
+    "berechtigungsliste": "☰",
 }
+LISTE_FELD = "berechtigungen_liste"
 PALETTE_LABELS = {
     "text": "Text", "field": "Feld", "image": "Bild", "logo": "Logo",
     "photo": "Foto", "kreuz": "Kreuz", "rect": "Rechteck", "ellipse": "Ellipse",
-    "line": "Linie",
+    "line": "Linie", "berechtigungsliste": "Berechtigungen",
 }
 HANDLE_CURSORS = {
     "nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw", "sw": "size_ne_sw",
@@ -216,12 +218,19 @@ class LayoutConfigurator(tk.Toplevel):
         palette = ttk.Frame(left)
         palette.pack(fill="x", pady=(gap, side))
         palette.columnconfigure((0, 1), weight=1, uniform="palette")
-        for i, key in enumerate(ELEMENT_LABELS):
+        for i, key in enumerate([*ELEMENT_LABELS, "berechtigungsliste"]):
             knopf = ttk.Button(palette, text=f"{ICONS[key]}  {PALETTE_LABELS[key]}", width=1,
                                style="Palette.TButton",
                                command=lambda k=key: self._add_type(k))
-            knopf.grid(row=i // 2, column=i % 2, sticky="ew", padx=1, pady=1)
-            Tooltip(knopf, f"{ELEMENT_LABELS[key]} hinzufügen")
+            if key == "berechtigungsliste":      # breiter Knopf in eigener Zeile
+                knopf.configure(text=f"{ICONS[key]}  Berechtigungsliste")
+                knopf.grid(row=i // 2 + i % 2, column=0, columnspan=2, sticky="ew",
+                           padx=1, pady=1)
+            else:
+                knopf.grid(row=i // 2, column=i % 2, sticky="ew", padx=1, pady=1)
+            Tooltip(knopf, "Berechtigungsliste: zeigt nur zutreffende Berechtigungen, "
+                           "lückenlos untereinander ab oben"
+                    if key == "berechtigungsliste" else f"{ELEMENT_LABELS[key]} hinzufügen")
         ttk.Label(left, text="Ebenen", style="Section.TLabel").pack(anchor="w")
         self.listbox = tk.Listbox(left, height=4, width=1, exportselection=False,
                                   highlightthickness=0, activestyle="none")
@@ -611,6 +620,13 @@ class LayoutConfigurator(tk.Toplevel):
             entry["name"]: index % 2 == 0
             for index, entry in enumerate(self._configured_permissions())
         }
+        anzeige = {str(e.get("name", "")).strip(): str(e.get("anzeige", "") or "").strip()
+                   for e in self.settings.berechtigungen}
+        person.berechtigungen_liste = [
+            anzeige.get(name) or name for name, gesetzt in person.berechtigungen.items()
+            if gesetzt]
+        if not person.berechtigungen_liste:
+            person.berechtigungen_liste = ["Berechtigung A", "Berechtigung B"]
         return person
 
     # ------------------------------------------------------------------
@@ -753,6 +769,8 @@ class LayoutConfigurator(tk.Toplevel):
                 detail = field or e.text or "Kreuz (statisch)"
         elif e.type == "image":
             detail = Path(e.src).name if e.src else "Bild"
+        elif e.type == "field" and e.field == LISTE_FELD:
+            detail = "Berechtigungsliste"
         else:
             detail = (e.text or e.field or "").replace("\n", " ").strip() or \
                 PALETTE_LABELS.get(e.type, e.type)
@@ -793,7 +811,9 @@ class LayoutConfigurator(tk.Toplevel):
             return
         self._loading_props = True
         try:
-            self.props["type_label"].configure(text=ELEMENT_LABELS.get(e.type, e.type))
+            self.props["type_label"].configure(
+                text="Berechtigungsliste" if e.type == "field" and e.field == LISTE_FELD
+                else ELEMENT_LABELS.get(e.type, e.type))
             self.props["x"].delete(0, "end")
             self.props["x"].insert(0, _num(e.x_mm))
             self.props["y"].delete(0, "end")
@@ -927,6 +947,14 @@ class LayoutConfigurator(tk.Toplevel):
             element.text = "Neuer Text"
         elif type_name == "field":
             element.field = "name"
+        elif type_name == "berechtigungsliste":
+            # Textblock mit Feld „berechtigungen_liste“: oben beginnend, zeilenweise
+            card_w = float(self.layout.card.get("width_mm", 85.6))
+            element.type, element.field = "field", LISTE_FELD
+            element.x_mm, element.y_mm = 5.0, 5.0
+            element.w_mm, element.h_mm = round(max(10.0, card_w - 10.0), 1), 30.0
+            element.wrap, element.valign, element.align = True, "top", "left"
+            element.font_size_pt = 8.0
         elif type_name == "photo":
             element.w_mm, element.h_mm = 27.0, 36.0
         elif type_name == "kreuz":
@@ -934,11 +962,13 @@ class LayoutConfigurator(tk.Toplevel):
             element.w_mm, element.h_mm = 3.0, 3.0
             element.border_color = "#333333"
             element.border_width_mm = 0.3
-        # Neues Element mittig auf die Karte setzen (wie in Canva)
-        card_w = float(self.layout.card.get("width_mm", 85.6))
-        card_h = float(self.layout.card.get("height_mm", 53.98))
-        element.x_mm = round(max(0.0, (card_w - element.w_mm) / 2), 1)
-        element.y_mm = round(max(0.0, (card_h - element.h_mm) / 2), 1)
+        # Neues Element mittig auf die Karte setzen (wie in Canva); die
+        # Berechtigungsliste beginnt dagegen oben links.
+        if type_name != "berechtigungsliste":
+            card_w = float(self.layout.card.get("width_mm", 85.6))
+            card_h = float(self.layout.card.get("height_mm", 53.98))
+            element.x_mm = round(max(0.0, (card_w - element.w_mm) / 2), 1)
+            element.y_mm = round(max(0.0, (card_h - element.h_mm) / 2), 1)
         self._elements().append(element)
         self.selected = element
         self._refresh_element_list()
